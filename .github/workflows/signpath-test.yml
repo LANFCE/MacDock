@@ -73,12 +73,13 @@ jobs:
             $cert = $sig.SignerCertificate
             if ($thumb -and $thumb -ne $cert.Thumbprint) { throw 'Different signers' }
             $thumb = $cert.Thumbprint
+            if ($thumb -ne '6CF55E9EFA584493906D70CD6FFC71BC931F2FE6') { throw 'Unexpected test certificate' }
             $tool = (Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName
             if (!$tool) { throw 'Missing Windows SDK signing tool' }
             $PSNativeCommandUseErrorActionPreference = $false
             $log = & $tool verify /pa /v $item.FullName 2>&1 | Out-String
             $code = $LASTEXITCODE
             Write-Output $log
-            if ($code -ne 0 -and ($code -ne 1 -or $log -notmatch 'terminated in a root certificate which is not trusted' -or $log -notmatch 'Number of errors:\s+1\b')) { throw "Verification failed: $file" }
+            if ($code -ne 0 -and ($code -ne 1 -or $log -notmatch 'terminated in a root\s+certificate which is not trusted' -or $log -notmatch 'Number of errors:\s+1\b')) { throw "Verification failed: $file" }
             "$file - test signer $thumb - Windows status $($sig.Status)" >> $env:GITHUB_STEP_SUMMARY
           }
