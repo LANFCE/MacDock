@@ -77,9 +77,11 @@ jobs:
             $tool = (Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName
             if (!$tool) { throw 'Missing Windows SDK signing tool' }
             $PSNativeCommandUseErrorActionPreference = $false
-            $log = & $tool verify /pa /v $item.FullName 2>&1 | Out-String
-            $code = $LASTEXITCODE
+            $proc = Start-Process -FilePath $tool -ArgumentList @('verify','/pa','/v',('"{0}"' -f $item.FullName)) -Wait -PassThru -NoNewWindow -RedirectStandardOutput verify.out -RedirectStandardError verify.err
+            $code = $proc.ExitCode
+            $log = (Get-Content verify.err -Raw) + [Environment]::NewLine + (Get-Content verify.out -Raw)
             Write-Output $log
             if ($code -ne 0 -and ($code -ne 1 -or $log -notmatch 'terminated in a root\s+certificate which is not trusted' -or $log -notmatch 'Number of errors:\s+1\b')) { throw "Verification failed: $file" }
+            $global:LASTEXITCODE = 0
             "$file - test signer $thumb - Windows status $($sig.Status)" >> $env:GITHUB_STEP_SUMMARY
           }
