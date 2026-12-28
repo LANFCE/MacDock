@@ -1,0 +1,84 @@
+name: MacDock SignPath test
+on:
+  push:
+    branches: [codex/signpath-test]
+    paths: [.github/workflows/signpath-test.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'Yuniuy/MacDock' && github.ref == 'refs/heads/codex/signpath-test'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build both Windows executables from source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $target = 'x86_64-pc-windows-gnu'
+          rustup toolchain install "stable-$target" --profile minimal
+          cargo "+stable-$target" build --release --locked --target $target
+          $dir = (New-Item -ItemType Directory unsigned).FullName
+          Copy-Item "target/$target/release/macdock.exe" $dir
+          & ./scripts/Build-IconTool.ps1 -OutFile "$dir/IconTool.exe"
+          foreach ($file in 'macdock.exe','IconTool.exe') {
+            $item = Get-Item "$dir/$file"
+            if ($item.VersionInfo.ProductName -cne 'MacDock') { throw "Unexpected product: $file" }
+            if ((Get-AuthenticodeSignature $item.FullName).Status -ne 'NotSigned') { throw "Expected unsigned $file" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload
+        with:
+          name: unsigned-signpath-test
+          path: unsigned/*.exe
+          if-no-files-found: error
+          retention-days: 3
+  sign:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Request test signatures only
+        id: sign
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: b1691cbc-6692-4d1e-9e76-8b10ffc93238
+          project-slug: MacDock
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: MacDock_Windows_ZIP
+          github-artifact-id: ${{ needs.build.outputs.artifact }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Verify embedded signatures without trusting the test certificate globally
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $thumb = $null
+          foreach ($file in 'macdock.exe','IconTool.exe') {
+            $item = Get-Item "signed/$file"
+            $sig = Get-AuthenticodeSignature $item.FullName
+            if (!$sig.SignerCertificate -or $sig.SignatureType -ne 'Authenticode' -or $sig.Status -notin 'Valid','NotTrusted','UnknownError') { throw "Invalid signature: $file $($sig.Status)" }
+            if ($item.VersionInfo.ProductName -cne 'MacDock') { throw "Wrong product: $file" }
+            $cert = $sig.SignerCertificate
+            if ($thumb -and $thumb -ne $cert.Thumbprint) { throw 'Different signers' }
+            $thumb = $cert.Thumbprint
+            $tool = (Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+            if (!$tool) { throw 'Missing Windows SDK signing tool' }
+            $PSNativeCommandUseErrorActionPreference = $false
+            $log = & $tool verify /pa /v $item.FullName 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            Write-Output $log
+            if ($code -ne 0 -and ($code -ne 1 -or $log -notmatch 'terminated in a root certificate which is not trusted' -or $log -notmatch 'Number of errors:\s+1\b')) { throw "Verification failed: $file" }
+            "$file - test signer $thumb - Windows status $($sig.Status)" >> $env:GITHUB_STEP_SUMMARY
+          }
