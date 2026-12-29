@@ -3976,6 +3976,17 @@ impl Dock {
                 paint.anti_alias = true;
                 paint.set_color(Color::from_rgba8(b, g, r, a)); // the surface is BGRA
                 pm.fill_path(plate, &paint, FillRule::Winding, base, None);
+            } else if gfx::material()[3] == 0 {
+                // Borderless macOS look: add a whisper-soft translucent milky veil so the Dock pill
+                // stays gently visible over dark wallpapers/apps without drawing a hard outer ring.
+                let vis = (100u8.saturating_sub(gfx::material()[0])) as f32;
+                let a = (vis * 0.72).round().clamp(0.0, 56.0) as u8;
+                if a > 0 {
+                    let mut paint = Paint::default();
+                    paint.anti_alias = true;
+                    paint.set_color(Color::from_rgba8(255, 255, 255, a));
+                    pm.fill_path(plate, &paint, FillRule::Winding, base, None);
+                }
             }
         }
         // The cached lens already contains its sky reflection. Only frost needs this pass.

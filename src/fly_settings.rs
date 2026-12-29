@@ -42,6 +42,7 @@ pub enum Key {
     DockStatus,
     DockMusic,
     MenuBarIme,
+    MenuBarOpacity,
     WinSpotlight,
     /// Alt+Space opens Spotlight (main.rs registers the hotkey)
     SpotlightHotkey,
@@ -130,6 +131,10 @@ pub fn apply(c: &mut Config, k: Key, v: f64) -> bool {
     let before = (c.icon_size, c.magnify, c.genie_ms, c.magnify_speed, c.hide_delay_ms, c.hide_speed, c.dock_gap);
     let flag = match k {
         Key::WindowsLogo=>Some(&mut c.windows_logo),
+        Key::MenuBarOpacity => {
+            let n = v.round().clamp(0., 100.) as u8;
+            return std::mem::replace(&mut c.menu_bar_opacity, n) != n;
+        }
         Key::GlassStyle=>{
             let Some(&next)=MATERIALS.get(v as usize) else{return false};
             return std::mem::replace(&mut c.glass,next)!=next;
@@ -432,6 +437,7 @@ fn pane_groups(p: usize, c: &Config) -> Vec<(&'static str, Vec<Row>)> {
             if c.menu_bar {
                 bar.push(S(WindowsLogo,"Use Windows logo instead of Apple"));
                 bar.push(S(MenuBarFullscreen,"Keep menu bar over non-exclusive full screen"));
+                bar.push(Row::Slider(MenuBarOpacity,"Menu bar opacity",0.,100.));
                 bar.push(S(BatteryPct,"Battery percentage"));
                 bar.push(S(MenuBarIme,"Show input method in menu bar"));
                 bar.push(S(TrayIcons,"Background apps button"));
@@ -549,6 +555,7 @@ impl Settings {
             Key::GenieMs | Key::HideDelay => crate::i18n::fmt!("{:.2} s", "{:.2} 秒", v / 1000.0),
             Key::MagnifySpeed | Key::HideSpeed => format!("{v:.2}×"),
             k if OPTICS.contains(&k)=>format!("{v:.0}%"),
+            Key::MenuBarOpacity=>format!("{v:.0}%"),
             Key::DockTintStrength => format!("{:.0}%", v * 100.0),
             _ => String::new(),
         }
@@ -559,6 +566,7 @@ impl Settings {
         if k==Key::IconSize{return Some(config::ICON_SIZE);}
         if k==Key::DockGap{return Some(config::DOCK_GAP);}
         if OPTICS.contains(&k){return Some((0.,100.));}
+        if k==Key::MenuBarOpacity{return Some((0.,100.));}
         let mut every = Config::default();
         (every.dock_tint, every.seasonal) = ("color".into(), "on".into());
         (every.menu_bar, every.ai_usage, every.app_switcher, every.genie) = (true, true, true, true);
@@ -782,6 +790,7 @@ fn value_of(c: &Config, k: Key) -> f64 {
     let b = |x: bool| if x { 1.0 } else { 0.0 };
     match k {
         Key::WindowsLogo=>b(c.windows_logo),
+        Key::MenuBarOpacity=>c.menu_bar_opacity as f64,
         Key::GlassStyle=>MATERIALS.iter().position(|x|*x==c.glass).unwrap_or(5) as f64,
         Key::Transmission|Key::Blur|Key::Refraction|Key::Highlight|Key::Glow=>c.glass[OPTICS.iter().position(|&x|x==k).unwrap()] as f64,
         Key::IconSize => c.icon_size,
@@ -852,7 +861,7 @@ fn note_h(ui: &Ui, s: &str, w: f32) -> f32 {
     lines.len() as f32 * ui.line_h(11.5, 400) + 16.0
 }
 
-const ALL: [Key; 66] = [Key::DockStatus, Key::DockMusic, Key::MenuBarIme,
+const ALL: [Key; 67] = [Key::DockStatus, Key::DockMusic, Key::MenuBarIme, Key::MenuBarOpacity,
     Key::RightDesktop,Key::RightOverview,Key::RightSnip,Key::RightLock,
     Key::WindowsLogo,Key::GlassStyle,Key::Transmission,Key::Blur,Key::Refraction,Key::Highlight,Key::Glow,
     Key::StageSidebar,

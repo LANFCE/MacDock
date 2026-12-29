@@ -15,6 +15,7 @@ pub struct Config {
     pub dock_position: String,
     pub hide_taskbar: bool,
     pub menu_bar: bool,
+    pub menu_bar_opacity: u8,
     pub genie: bool,
     /// Put every app icon on a macOS-style squircle tile.
     pub icon_tiles: bool,
@@ -334,6 +335,7 @@ impl Default for Config {
             dock_position: "bottom".into(),
             hide_taskbar: true,
             menu_bar: true,
+            menu_bar_opacity: 22,
             genie: true,
             icon_tiles: false,
             auto_hide: false,
@@ -628,6 +630,9 @@ impl Config {
             c.dock_gap = x.round().clamp(DOCK_GAP.0, DOCK_GAP.1);
         }
         v.remove("FullscreenReveal");
+        if let Some(x) = v.remove("MenuBarOpacity").and_then(|x| x.as_u64()) {
+            c.menu_bar_opacity = x.min(100) as u8;
+        }
         if let Some(size)=v.remove("DockSize").and_then(|v|v.as_f64()){c.icon_size=size.clamp(16.,128.);}
         if let Some(Ok(levels))=v.remove("GlassLevels").map(serde_json::from_value::<[u8;5]>){
             c.glass=levels.map(|x|x.min(100));
@@ -727,6 +732,7 @@ impl Config {
         m.insert("MenuBarSolidWhenMaximized".into(), json!(self.menu_bar_solid));
         m.insert("DockMusic".into(), json!(self.dock_music));
         m.insert("MenuBarIme".into(), json!(self.menu_bar_ime));
+        m.insert("MenuBarOpacity".into(), json!(self.menu_bar_opacity));
         Value::Object(m)
     }
 

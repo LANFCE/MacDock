@@ -790,6 +790,7 @@ pub struct MenuBar {
     tray: bool,
     ime_on: bool,
     ime: ImeBadge,
+    opacity: u8,
     ai: bool,
     battery_pct: bool,
     ai_gen: u64,
@@ -831,7 +832,7 @@ impl MenuBar {
         let n = read_net();
         watch_net();
         MenuBar {
-            hwnd, shell: Shell::default(), dpi, screen_w: sw, screen_h: sh, appbar: false, hidden: false, over_app: false, tray, ime_on: true, ime: ImeBadge::En, battery_pct,
+            hwnd, shell: Shell::default(), dpi, screen_w: sw, screen_h: sh, appbar: false, hidden: false, over_app: false, tray, ime_on: true, ime: ImeBadge::En, opacity: 22, battery_pct,
             ai, ai_gen: u64::MAX, ai_pct: None, ai_available: false, ai_active: false,
             surface: None, dark_text: false, slots: Vec::new(), light:BarLight::default(), hover: None, open: None, target: HWND::default(),
             profile: AppMenu::Generic, target_pid:0, app_name: "File Explorer".into(), names: HashMap::new(), clock: clock_text(), battery: b, net: n,
@@ -1167,6 +1168,16 @@ impl MenuBar {
         self.solid_opt = on;
         if !on {
             self.set_covered(false);
+            self.render();
+        }
+    }
+
+    /// Settings: Menu bar strip opacity (0 = fully clear, 100 = solid tinted strip).
+    pub fn set_opacity(&mut self, v: u8) {
+        let v = v.min(100);
+        if v != self.opacity {
+            self.opacity = v;
+            self.dirty = true;
             self.render();
         }
     }
@@ -1806,9 +1817,9 @@ impl MenuBar {
             // (it takes the place of the solid bar: poll_covered leaves that off there)
             pm.fill(Color::from_rgba8(0x1E, 0x1C, 0x1C, 0xEB));
         } else {
-            let veil=50u8.saturating_sub(gfx::material()[0]);
-            let tone=if self.dark_text{255}else{0};
-            pm.fill(Color::from_rgba8(tone,tone,tone,1+veil*2));
+            let alpha = (self.opacity as f32 / 100.0 * 255.0).round().clamp(1.0, 255.0) as u8;
+            let tone = if self.dark_text { 255 } else { 0 };
+            pm.fill(Color::from_rgba8(tone, tone, tone, alpha));
             if self.solid_mix > 0.0 {
                 // a maximized window under the bar: a solid bar fades in over it, dark or light by the system theme
                 let v = if self.solid_dark { 30 } else { 246 };

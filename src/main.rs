@@ -629,6 +629,9 @@ impl App {
                     Key::MenuBarSolid => {
                         if let Some(b) = self.bar.as_mut() { b.set_solid_option(c.menu_bar_solid); }
                     }
+                    Key::MenuBarOpacity => {
+                        if let Some(b) = self.bar.as_mut() { b.set_opacity(c.menu_bar_opacity); }
+                    }
                     Key::ReduceMotion => {
                         widgets::reduce_motion(c.reduce_motion);
                         if let Some(b) = self.bar.as_mut() { b.set_reduce_motion(c.reduce_motion); }
@@ -1325,6 +1328,7 @@ Copy macdock.exe to a normal folder (for example %LOCALAPPDATA%\\Programs\\MacDo
     let bar = cfg.menu_bar.then(|| {
         let mut b = menubar::MenuBar::new(menubar::create_window(), cfg.tray_icons, cfg.ai_usage, cfg.battery_percent);
         b.set_option(menubar::BarOpt::Ime, cfg.menu_bar_ime);
+        b.set_opacity(cfg.menu_bar_opacity);
         b.set_solid_option(cfg.menu_bar_solid);
         b.set_reduce_motion(cfg.reduce_motion);
         b
