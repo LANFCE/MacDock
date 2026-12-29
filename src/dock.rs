@@ -1519,7 +1519,7 @@ impl Dock {
             }
             self.wake();
         }
-        if (old.dock_status,old.menu_bar)!=(self.cfg.dock_status,self.cfg.menu_bar){
+        if (old.dock_status,old.menu_bar,old.dock_music)!=(self.cfg.dock_status,self.cfg.menu_bar,self.cfg.dock_music){
             if self.show_status(){self.panels.update_status();}
             self.fit_icons();self.fit_window();self.panels.clear();self.drawn.clear();self.wake();
         }
@@ -2417,8 +2417,8 @@ impl Dock {
             .min(self.win_w-self.plate_left-self.plate_w);
         let cy=self.win_h-self.bottom_gap()-self.plate_h()*0.5;
         let weights=self.panels.widths.unwrap_or(self.cfg.right_actions.map(|on|on as u8 as f32));
-        controls::Layout::for_dock(self.win_w,cy,self.plate_h(),free,weights,self.show_status())
-            .map(|l|l.expanded(self.panels.media.is_some()).extend(self.panels.wing()).lift(self.panels.lift()))
+        controls::Layout::for_dock_ex(self.win_w,cy,self.plate_h(),free,weights,self.show_status(),self.cfg.dock_music)
+            .map(|l|l.expanded(self.cfg.dock_music && self.panels.media.is_some()).extend(self.panels.wing()).lift(self.panels.lift()))
     }
 
     fn music_clock(&mut self, active:bool) {
@@ -3459,7 +3459,7 @@ impl Dock {
         settled &= self.focus_shift == goal;
         self.plate_left = margin + self.focus_shift;
         // A temporary change in magnification must not drop the player subscription.
-        let wants_music=!self.edge().vertical() && !self.fullscreen && self.win_w>=360.;
+        let wants_music=self.cfg.dock_music && !self.edge().vertical() && !self.fullscreen && self.win_w>=360.;
         self.panels.sync(self.hwnd,wants_music);
         let animate_music=!self.cfg.reduce_motion && !self.hidden && self.hide<0.1
             && self.controls().is_some_and(|l|l.wave_visible())
@@ -4094,7 +4094,10 @@ impl Dock {
         let mut pm = over.as_mut();
 
         if plate.is_some() {
-            gfx::plate_edge(&mut pm,base,(pl,pt,pwid,phgt),radius,dpi as f32,if vertical{1.}else{0.42});
+            let edge_shine=gfx::material()[3] as f32/50.;
+            if edge_shine>0.01 {
+                gfx::plate_edge(&mut pm,base,(pl,pt,pwid,phgt),radius,dpi as f32,(if vertical{1.}else{0.42})*edge_shine);
+            }
             if (self.cfg.snowing() || self.snow.melting) && !vertical {
                 // Christmas: snow lying along the top of the dock (the pointer brushes it off)
                 self.snow.draw(&mut pm, base, crate::dock_snow::Plate { left: pl, top: pt, width: pwid, radius }, !self.system_dark);

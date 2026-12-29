@@ -49,6 +49,8 @@ pub struct Config {
     pub win_launchpad: bool,
     pub win_fullscreen: bool,
     pub dock_status:bool,
+    pub dock_music: bool,
+    pub menu_bar_ime: bool,
     pub right_actions:[bool;4],
     /// Alt+Space opens Spotlight. On by default as it always was; off leaves the key to launchers such as Flow Launcher.
     pub spotlight_hotkey: bool,
@@ -350,6 +352,8 @@ impl Default for Config {
             win_spotlight: false,
             win_launchpad:false,win_fullscreen:false,
             dock_status:false,
+            dock_music: true,
+            menu_bar_ime: true,
             right_actions:[true;4],
             spotlight_hotkey: true, // as it has always been; Flow Launcher and the like can ask for the key off
             seasonal: "auto".into(),
@@ -508,6 +512,8 @@ impl Config {
         };
         b("HideTaskbar", &mut c.hide_taskbar);
         b("DockStatus",&mut c.dock_status);
+        b("DockMusic", &mut c.dock_music);
+        b("MenuBarIme", &mut c.menu_bar_ime);
         b("MenuBar", &mut c.menu_bar);
         b("Genie", &mut c.genie);
         b("IconTiles", &mut c.icon_tiles);
@@ -719,6 +725,8 @@ impl Config {
         m.insert("DockBottomGap".into(), json!(self.dock_gap));
         m.insert("DockPosition".into(), json!(self.dock_position));
         m.insert("MenuBarSolidWhenMaximized".into(), json!(self.menu_bar_solid));
+        m.insert("DockMusic".into(), json!(self.dock_music));
+        m.insert("MenuBarIme".into(), json!(self.menu_bar_ime));
         Value::Object(m)
     }
 

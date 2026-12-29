@@ -40,6 +40,8 @@ pub enum Key {
     WindowsLogo, GlassStyle, Transmission, Blur, Refraction, Highlight, Glow,
     RightDesktop,RightOverview,RightSnip,RightLock,
     DockStatus,
+    DockMusic,
+    MenuBarIme,
     WinSpotlight,
     /// Alt+Space opens Spotlight (main.rs registers the hotkey)
     SpotlightHotkey,
@@ -249,6 +251,8 @@ pub fn apply(c: &mut Config, k: Key, v: f64) -> bool {
         Key::Badges => Some(&mut c.badges),
         Key::HideTaskbar => Some(&mut c.hide_taskbar),
         Key::DockStatus=>Some(&mut c.dock_status),
+        Key::DockMusic=>Some(&mut c.dock_music),
+        Key::MenuBarIme=>Some(&mut c.menu_bar_ime),
         Key::MenuBar => Some(&mut c.menu_bar),
         Key::Widgets => Some(&mut c.desktop_widgets),
         Key::Switcher => Some(&mut c.app_switcher),
@@ -414,6 +418,7 @@ fn pane_groups(p: usize, c: &Config) -> Vec<(&'static str, Vec<Row>)> {
             }
             v.push(("Dock behavior",behavior));
             v.push(("Dock items",vec![
+                S(DockMusic,"Show music controls on the left"),
                 S(Recents,"Show recent apps"), S(Downloads,"Show Downloads stack"),
                 S(Batteries,"Show battery when a supported device connects"), S(Badges,"Notification badges"),
             ]));
@@ -428,6 +433,7 @@ fn pane_groups(p: usize, c: &Config) -> Vec<(&'static str, Vec<Row>)> {
                 bar.push(S(WindowsLogo,"Use Windows logo instead of Apple"));
                 bar.push(S(MenuBarFullscreen,"Keep menu bar over non-exclusive full screen"));
                 bar.push(S(BatteryPct,"Battery percentage"));
+                bar.push(S(MenuBarIme,"Show input method in menu bar"));
                 bar.push(S(TrayIcons,"Background apps button"));
             }
             bar.push(S(DockStatus,"Show Dock status when the menu bar is off"));
@@ -812,6 +818,8 @@ fn value_of(c: &Config, k: Key) -> f64 {
         Key::Badges => b(c.badges),
         Key::HideTaskbar => b(c.hide_taskbar),
         Key::DockStatus=>b(c.dock_status),
+        Key::DockMusic=>b(c.dock_music),
+        Key::MenuBarIme=>b(c.menu_bar_ime),
         Key::MenuBar => b(c.menu_bar),
         Key::Widgets => b(c.desktop_widgets),
         Key::Switcher => b(c.app_switcher),
@@ -844,7 +852,7 @@ fn note_h(ui: &Ui, s: &str, w: f32) -> f32 {
     lines.len() as f32 * ui.line_h(11.5, 400) + 16.0
 }
 
-const ALL: [Key; 64] = [Key::DockStatus,
+const ALL: [Key; 66] = [Key::DockStatus, Key::DockMusic, Key::MenuBarIme,
     Key::RightDesktop,Key::RightOverview,Key::RightSnip,Key::RightLock,
     Key::WindowsLogo,Key::GlassStyle,Key::Transmission,Key::Blur,Key::Refraction,Key::Highlight,Key::Glow,
     Key::StageSidebar,
@@ -1411,7 +1419,7 @@ mod tests {
         let mut c=Config::default();
         c.stage_manager=true; c.menu_bar=true; c.ai_usage=true; c.app_switcher=true;
         let mut seen=Vec::new();
-        for (page,count) in [13,9,3,6,0,4].into_iter().enumerate(){
+        for (page,count) in [14,10,3,6,0,4].into_iter().enumerate(){
             let before=seen.len();
             for (_,rows) in pane_groups(page,&c){
                 for row in rows{
@@ -1429,13 +1437,13 @@ mod tests {
             }
             assert_eq!(seen.len()-before,count);
         }
-        assert_eq!(seen.len(),35); // Win is now a segmented choice.
+        assert_eq!(seen.len(),37); // Win is now a segmented choice.
         for key in [Key::Stage,Key::MenuBar,Key::AiUsage,Key::Switcher]{
             apply(&mut c,key,0.);
         }
         for page in 0..6{
             for (_,rows) in pane_groups(page,&c){
-                assert!(!rows.iter().any(|r|matches!(r,Row::Switch(Key::StageSidebar|Key::BatteryPct|Key::AiUsage|Key::ClaudeOAuth|Key::TrayIcons|Key::MenuBarFullscreen|Key::AltBacktick|Key::PerWindow|Key::ThisScreen,_))));
+                assert!(!rows.iter().any(|r|matches!(r,Row::Switch(Key::StageSidebar|Key::BatteryPct|Key::MenuBarIme|Key::AiUsage|Key::ClaudeOAuth|Key::TrayIcons|Key::MenuBarFullscreen|Key::AltBacktick|Key::PerWindow|Key::ThisScreen,_))));
             }
         }
     }

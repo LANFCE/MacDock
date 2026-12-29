@@ -38,6 +38,7 @@ const TIMER_DISPLAY: usize = 2;
 const TIMER_WALLPAPER: usize = 3;
 /// the solid-menu-bar crossfade (about 150 ms of 16 ms steps)
 const TIMER_SOLID: usize = 4;
+const TIMER_IME: usize = 6;
 const SOLID_STEP: f32 = 16.0 / 150.0;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
@@ -79,6 +80,7 @@ pub enum BarOpt {
     BatteryPercent,
     AiUsage,
     TrayIcons,
+    Ime,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -113,6 +115,7 @@ enum Item {
     App,
     Menu(&'static str),
     Chevron,
+    Ime,
     Ai,
     Battery,
     Net,
@@ -148,6 +151,117 @@ pub(crate) fn power() -> Option<(u8, bool, bool)> {
     }
     let on_ac = ps.ACLineStatus == 1;
     Some((ps.BatteryLifePercent, on_ac, on_ac && ps.BatteryFlag & 8 != 0))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ImeBadge {
+    Zh,
+    En,
+    Ja,
+    JaKata,
+    Ko,
+    Caps,
+}
+
+impl ImeBadge {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Zh => "中",
+            Self::En => "EN",
+            Self::Ja => "あ",
+            Self::JaKata => "ア",
+            Self::Ko => "한",
+            Self::Caps => "A",
+        }
+    }
+    fn rgb(self) -> (u8, u8, u8) {
+        // Note: tiny-skia surface here is BGRA, so set_color_rgba8 takes (b, g, r, a) via helper.
+        match self {
+            Self::Zh => (0xFF, 0x2B, 0x2B),
+            Self::En => (0x00, 0x77, 0xFF),
+            Self::Ja | Self::JaKata => (0xFF, 0x69, 0xB4),
+            Self::Ko => (0x00, 0xC4, 0x8C),
+            Self::Caps => (0x00, 0x28, 0x8A),
+        }
+    }
+}
+
+fn read_ime_badge(fallback_hwnd: HWND) -> ImeBadge {
+    use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
+    const IMC_GETCONVERSIONMODE: usize = 0x0001;
+    const IMC_GETOPENSTATUS: usize = 0x0005;
+    unsafe {
+        if (GetKeyState(VK_CAPITAL.0 as i32) & 1) != 0 {
+            return ImeBadge::Caps;
+        }
+        let fg = GetForegroundWindow();
+        let base = if !fg.0.is_null() && shell::window_pid(fg) != std::process::id() {
+            fg
+        } else if !fallback_hwnd.0.is_null() && IsWindow(fallback_hwnd).as_bool() {
+            fallback_hwnd
+        } else {
+            fg
+        };
+        if base.0.is_null() {
+            return ImeBadge::En;
+        }
+        let tid = GetWindowThreadProcessId(base, None);
+        let mut gti = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let focus = if GetGUIThreadInfo(tid, &mut gti).is_ok() && !gti.hwndFocus.0.is_null() {
+            gti.hwndFocus
+        } else {
+            base
+        };
+        let focus_tid = GetWindowThreadProcessId(focus, None);
+        let hkl = GetKeyboardLayout(if focus_tid != 0 { focus_tid } else { tid });
+        let lang_id = (hkl.0 as usize) & 0x3FF;
+        let lang_default = match lang_id {
+            0x04 => ImeBadge::Zh,
+            0x11 => ImeBadge::Ja,
+            0x12 => ImeBadge::Ko,
+            _ => return ImeBadge::En,
+        };
+        let ime_wnd = ImmGetDefaultIMEWnd(focus);
+        if ime_wnd.0.is_null() {
+            return lang_default;
+        }
+        let query = |cmd: usize| -> Option<usize> {
+            let mut out = 0usize;
+            let ok = SendMessageTimeoutW(
+                ime_wnd,
+                WM_IME_CONTROL,
+                WPARAM(cmd),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                30,
+                Some(&mut out),
+            );
+            (ok.0 != 0).then_some(out)
+        };
+        let Some(open) = query(IMC_GETOPENSTATUS as usize) else {
+            return lang_default;
+        };
+        if open == 0 {
+            return ImeBadge::En;
+        }
+        let mode = query(IMC_GETCONVERSIONMODE as usize).unwrap_or(0x0001);
+        match lang_id {
+            // Relaxed native check (works with modern TSF IMEs like Weasel / Microsoft Pinyin).
+            0x04 => if mode & 0x0001 != 0 { ImeBadge::Zh } else { ImeBadge::En },
+            0x11 => {
+                if mode & 0x0001 == 0 {
+                    ImeBadge::En
+                } else if mode & 0x0002 != 0 {
+                    ImeBadge::JaKata
+                } else {
+                    ImeBadge::Ja
+                }
+            }
+            0x12 => if mode & 0x0001 != 0 { ImeBadge::Ko } else { ImeBadge::En },
+            _ => ImeBadge::En,
+        }
+    }
 }
 
 /// What the network icon shows.
@@ -674,6 +788,8 @@ pub struct MenuBar {
     /// up over a full-screen app: drawn on a dark strip of its own (see set_over_app)
     over_app: bool,
     tray: bool,
+    ime_on: bool,
+    ime: ImeBadge,
     ai: bool,
     battery_pct: bool,
     ai_gen: u64,
@@ -715,7 +831,7 @@ impl MenuBar {
         let n = read_net();
         watch_net();
         MenuBar {
-            hwnd, shell: Shell::default(), dpi, screen_w: sw, screen_h: sh, appbar: false, hidden: false, over_app: false, tray, battery_pct,
+            hwnd, shell: Shell::default(), dpi, screen_w: sw, screen_h: sh, appbar: false, hidden: false, over_app: false, tray, ime_on: true, ime: ImeBadge::En, battery_pct,
             ai, ai_gen: u64::MAX, ai_pct: None, ai_available: false, ai_active: false,
             surface: None, dark_text: false, slots: Vec::new(), light:BarLight::default(), hover: None, open: None, target: HWND::default(),
             profile: AppMenu::Generic, target_pid:0, app_name: "File Explorer".into(), names: HashMap::new(), clock: clock_text(), battery: b, net: n,
@@ -728,6 +844,7 @@ impl MenuBar {
         self.load_frost();
         unsafe {
             SetTimer(self.hwnd, TIMER_TICK, 1000, None);
+            if self.ime_on { SetTimer(self.hwnd, TIMER_IME, 250, None); }
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
         }
         self.place();
@@ -830,8 +947,10 @@ impl MenuBar {
             if on {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
                 let _ = KillTimer(self.hwnd, TIMER_TICK);
+                let _ = KillTimer(self.hwnd, TIMER_IME);
             } else {
                 SetTimer(self.hwnd, TIMER_TICK, 1000, None);
+                if self.ime_on { SetTimer(self.hwnd, TIMER_IME, 250, None); }
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 self.tick();
                 self.dirty = true;
@@ -914,6 +1033,17 @@ impl MenuBar {
             self.net = n;
             self.dirty = true;
         }
+        if self.ime_on {
+            self.poll_ime();
+        }
+    }
+
+    fn poll_ime(&mut self) {
+        let next = read_ime_badge(self.target);
+        if next != self.ime {
+            self.ime = next;
+            self.dirty = true;
+        }
     }
 
     /// Pick up a new AI usage summary: ring = the limit closest to running out, text = burn rate while busy.
@@ -988,9 +1118,11 @@ impl MenuBar {
                     Item::Cc => shell::launch("ms-settings:sound"),
                     Item::Battery => shell::launch("ms-settings:batterysaver"),
                     Item::Net => shell::launch("ms-settings:network-wifi"),
+                    Item::Ime => shell::launch("ms-settings:typing"),
                     _ => {}
                 }
             }
+            BarEv::Timer(TIMER_IME) => if self.ime_on { self.poll_ime(); },
             BarEv::Timer(TIMER_TICK) => self.tick(),
             BarEv::Timer(TIMER_DISPLAY) => {
                 unsafe {
@@ -1096,11 +1228,22 @@ impl MenuBar {
             BarOpt::BatteryPercent => &mut self.battery_pct,
             BarOpt::AiUsage => &mut self.ai,
             BarOpt::TrayIcons => &mut self.tray,
+            BarOpt::Ime => &mut self.ime_on,
         };
         if *f == on {
             return;
         }
         *f = on;
+        if o == BarOpt::Ime {
+            unsafe {
+                if on && !self.hidden {
+                    self.poll_ime();
+                    SetTimer(self.hwnd, TIMER_IME, 250, None);
+                } else {
+                    let _ = KillTimer(self.hwnd, TIMER_IME);
+                }
+            }
+        }
         if o == BarOpt::AiUsage && on {
             self.ai_gen = u64::MAX;
         }
@@ -1157,6 +1300,11 @@ impl MenuBar {
         match s.item {
             Item::Logo | Item::App | Item::Menu(_) => return self.show_menu(i),
             Item::Chevron => return Some(BarAct::Flyout(Extra::Tray, l, r)),
+            Item::Ime => {
+                if self.target_ok() { shell::activate(self.target); }
+                key(&[VK_LWIN, 0x20]);
+                return None;
+            }
             Item::Ai => return Some(BarAct::Flyout(Extra::Ai, l, r)),
             Item::Battery => return Some(BarAct::Flyout(Extra::Battery, l, r)),
             Item::Net => return Some(BarAct::Flyout(Extra::Wifi, l, r)),
@@ -1368,6 +1516,7 @@ impl MenuBar {
                         BarOpt::BatteryPercent=>(Key::BatteryPct,c.battery_percent),
                         BarOpt::AiUsage=>(Key::AiUsage,c.ai_usage),
                         BarOpt::TrayIcons=>(Key::TrayIcons,c.tray_icons),
+                        BarOpt::Ime=>(Key::MenuBarIme,c.menu_bar_ime),
                     };
                     push(Ev::Settings(Change::Set(key,if on{0.}else{1.},true)));
                     return None
@@ -1452,6 +1601,7 @@ impl MenuBar {
                     BarOpt::BatteryPercent => &mut self.battery_pct,
                     BarOpt::AiUsage => &mut self.ai,
                     BarOpt::TrayIcons => &mut self.tray,
+                    BarOpt::Ime => &mut self.ime_on,
                 };
                 *f = !*f;
                 let on = *f;
@@ -1535,6 +1685,11 @@ impl MenuBar {
             Item::App => self.text_w(self.display_app_name(), self.font(600)),
             Item::Menu(m) => self.text_w(bar_caption(m), self.font(500)),
             Item::Chevron => 18.,
+            Item::Ime => {
+                let lbl = self.ime.label();
+                let tw = self.text_w(lbl, Font { face: gfx::ui_face(), px: (11.5 * self.dpi).round() as i32, weight: 600 });
+                (tw + 19.0).max(34.0)
+            }
             Item::Ai => 19.,
             Item::Battery => {
                 let t = self.battery_text();
@@ -1561,6 +1716,9 @@ impl MenuBar {
         let mut right = vec![];
         if self.tray {
             right.push(Item::Chevron);
+        }
+        if self.ime_on {
+            right.push(Item::Ime);
         }
         if self.ai {
             right.push(Item::Ai);
@@ -1690,6 +1848,28 @@ impl MenuBar {
                             content.fill_path(&dot,&white(255),FillRule::Winding,Transform::identity(),None);
                         }
                     }
+                }
+                Item::Ime => {
+                    let lbl = self.ime.label();
+                    let (r, g, b) = self.ime.rgb();
+                    let f = Font { face: gfx::ui_face(), px: (11.5 * dpi as f64).round() as i32, weight: 600 };
+                    let pill_w = self.content_w(Item::Ime) as f32 * dpi;
+                    let pill_h = 18.0 * dpi;
+                    let py = mid - pill_h * 0.5;
+                    if let Some(p) = gfx::rrect(cx, py, pill_w, pill_h, 5.5 * dpi) {
+                        content.stroke_path(&p, &white(150), &Stroke { width: 1.1 * dpi, ..Default::default() }, Transform::identity(), None);
+                    }
+                    let dot_r = 2.8 * dpi;
+                    let dot_cx = cx + 6.5 * dpi;
+                    if let Some(dot) = PathBuilder::from_circle(dot_cx, mid, dot_r) {
+                        // Surface pixels are BGRA.
+                        let mut p = Paint { anti_alias: true, ..Default::default() };
+                        p.set_color_rgba8(b, g, r, 245);
+                        content.fill_path(&dot, &p, FillRule::Winding, Transform::identity(), None);
+                    }
+                    let tw = self.text_w(lbl, f) as f32 * dpi;
+                    let tx = cx + 11.5 * dpi + ((pill_w - 14.5 * dpi - tw).max(0.0)) * 0.5;
+                    self.draw_text(&mut content, lbl, f, tx, mid);
                 }
                 Item::Ai => draw_activity(&mut content,cx,mid,dpi,self.ai_pct,self.ai_active),
                 Item::Battery => {

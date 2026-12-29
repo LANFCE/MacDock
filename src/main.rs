@@ -633,10 +633,11 @@ impl App {
                         widgets::reduce_motion(c.reduce_motion);
                         if let Some(b) = self.bar.as_mut() { b.set_reduce_motion(c.reduce_motion); }
                     }
-                    Key::BatteryPct | Key::AiUsage | Key::TrayIcons => {
+                    Key::BatteryPct | Key::AiUsage | Key::TrayIcons | Key::MenuBarIme => {
                         let (o, on) = match k {
                             Key::BatteryPct => (menubar::BarOpt::BatteryPercent, c.battery_percent),
                             Key::AiUsage => (menubar::BarOpt::AiUsage, c.ai_usage),
+                            Key::MenuBarIme => (menubar::BarOpt::Ime, c.menu_bar_ime),
                             _ => (menubar::BarOpt::TrayIcons, c.tray_icons),
                         };
                         if let Some(b) = self.bar.as_mut() {
@@ -854,6 +855,7 @@ impl App {
                             menubar::BarOpt::BatteryPercent => c.battery_percent = on,
                             menubar::BarOpt::AiUsage => c.ai_usage = on,
                             menubar::BarOpt::TrayIcons => c.tray_icons = on,
+                            menubar::BarOpt::Ime => c.menu_bar_ime = on,
                         });
                         if o == menubar::BarOpt::AiUsage {
                             if on {
@@ -1322,6 +1324,7 @@ Copy macdock.exe to a normal folder (for example %LOCALAPPDATA%\\Programs\\MacDo
     let genie = cfg.genie.then(genie::Genie::new);
     let bar = cfg.menu_bar.then(|| {
         let mut b = menubar::MenuBar::new(menubar::create_window(), cfg.tray_icons, cfg.ai_usage, cfg.battery_percent);
+        b.set_option(menubar::BarOpt::Ime, cfg.menu_bar_ime);
         b.set_solid_option(cfg.menu_bar_solid);
         b.set_reduce_motion(cfg.reduce_motion);
         b

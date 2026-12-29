@@ -55,10 +55,23 @@ impl Layout {
     }
 
     pub(super) fn for_dock(width:f64,cy:f64,h:f64,free:f64,weights:[f32;4],status:bool)->Option<Self>{
-        if !status{return Self::new(width,cy,h,free).map(|l|l.actions(weights))}
+        Self::for_dock_ex(width,cy,h,free,weights,status,true)
+    }
+
+    pub(super) fn for_dock_ex(width:f64,cy:f64,h:f64,free:f64,weights:[f32;4],status:bool,music:bool)->Option<Self>{
+        if !status{
+            if music { return Self::new(width,cy,h,free).map(|l|l.actions(weights)); }
+            let height=h.clamp(34.,64.);
+            let pitch=(height-4.).min(44.);
+            let n=weights.iter().filter(|&&v|v>0.).count();
+            if n==0 || free<pitch+24. { return None; }
+            let anchor=free-8.;
+            let l=Self {left:anchor-3.*pitch-12.,right:width-anchor,cy,pitch,height,free,room:0.,extra:0.,wing:0.,rise:0.,compact:false,weights,status:0.,solo:true};
+            return Some(l.actions(weights));
+        }
         if free<88.{return None}
         let mut l=Self::new(width,cy,h,free.max(220.))?;
-        l.solo=Self::new(width,cy,h,free).is_none();
+        l.solo=!music || Self::new(width,cy,h,free).is_none();
         l.free=free;
         l.right=width-free+8.;
         l.weights=weights;
@@ -132,11 +145,11 @@ impl Layout {
     }
 
     pub fn over_heart(self,x:f64,y:f64)->bool {
-        self.extra>0. && (x-self.left-self.width(0)+self.height*0.46).hypot(y-self.cy)<=self.height*0.37
+        !self.solo && self.extra>0. && (x-self.left-self.width(0)+self.height*0.46).hypot(y-self.cy)<=self.height*0.37
     }
 
     pub fn over_song(self,x:f64,y:f64)->bool {
-        self.extra>0. && (self.cy-self.height*0.5-self.rise..=self.cy+self.height*0.5).contains(&y)
+        !self.solo && self.extra>0. && (self.cy-self.height*0.5-self.rise..=self.cy+self.height*0.5).contains(&y)
             && (self.left..=self.free-8.).contains(&x)
     }
 
@@ -566,10 +579,13 @@ impl Panels {
                     p.fill_path(&shape,&ink,FillRule::Winding,tf,None);
                 }
 
-                gfx::plate_edge(&mut p.as_mut(),tf,(0.,0.,w,h),radius,dpi,0.31);
-                // A narrow secondary caustic inside the lower rim.
-                gfx::glass_light(&mut p.as_mut(),tf,(2.,2.,w-4.,h-4.),radius-2.,
-                    (w*0.72,h),h*1.35,(203,232,255,6),41);
+                let edge_shine=gfx::material()[3] as f32/50.;
+                if edge_shine>0.01 {
+                    gfx::plate_edge(&mut p.as_mut(),tf,(0.,0.,w,h),radius,dpi,0.31*edge_shine);
+                    // A narrow secondary caustic inside the lower rim.
+                    gfx::glass_light(&mut p.as_mut(),tf,(2.,2.,w-4.,h-4.),radius-2.,
+                        (w*0.72,h),h*1.35,(203,232,255,(6.*edge_shine) as u8),(41.*edge_shine) as u8);
+                }
                 let dark=|pos:f32|super::dot_dark_on(p.data(),key.w as i32,key.h as i32,
                     (pos*dpi) as i32,(h*0.5*dpi) as i32,(8.*dpi) as i32,false).unwrap_or(false);
                 let label_dark=dark(w*0.5);

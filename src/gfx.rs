@@ -1899,6 +1899,8 @@ pub fn finish_dock(pm:&mut Pixmap,top:f32,h:f32) {
     let (scene,lower)=tail.split_at_mut(w*4);
     let band=h.min(w as f32).max(1.);
     let offset=(band*0.32).round() as usize;
+    let edge_shine=(material()[3] as f32/50.).clamp(0.,2.);
+    if edge_shine<=0.01 {return;}
     for (j,row) in upper.chunks_exact_mut(w*4).enumerate()
         .chain(lower.chunks_exact_mut(w*4).enumerate().map(|(j,r)|(j+mid+1,r))) {
         let v=((j as f32+0.5-top)/h.max(1.)).clamp(0.,1.);
@@ -1928,9 +1930,9 @@ pub fn finish_dock(pm:&mut Pixmap,top:f32,h:f32) {
             let spec=sky*(6.+42.*key+13.*fill)+floor*(3.+7.*fill)
                 +focus*(15.+25.*fill+16.*key)+ridge*(1.+3.*key)
                 +caustic*(3.+46.*fill+19.*key);
-            let light=(spec*(1.06-0.64*luma)).round() as i32;
-            let shade=((floor*39.*(1.-0.85*focus)+sky*8.+ridge*5.)*(0.42+1.32*luma)).round() as i32;
-            let reflect=(grazing*54.+focus*59.).round() as i32;
+            let light=(spec*edge_shine*(1.06-0.64*luma)).round() as i32;
+            let shade=((floor*39.*(1.-0.85*focus)+sky*8.+ridge*5.)*edge_shine*(0.42+1.32*luma)).round() as i32;
+            let reflect=((grazing*54.+focus*59.)*edge_shine).round() as i32;
             for k in 0..3 {
                 let c=px[k] as i32;
                 let reflected=(env[k] as i32*a-c*env[3] as i32)/255;
@@ -2181,7 +2183,9 @@ fn lens(
                     (row(f as i32),row(f as i32+1),v-f)
                 });
                 let lit = (0.35 + 0.65 * (-ny * 0.85).max(0.0)).min(1.0);
-                let (gain, spec) = rim_light(depth, band, lit); let spec=spec*shine;
+                let (raw_gain, spec) = rim_light(depth, band, lit);
+                let gain = 1.0 + (raw_gain - 1.0) * shine.clamp(0.0, 2.0);
+                let spec = spec * shine;
 
                 for i in ix0..ix1 {
                     let sx = (offx + i).clamp(0, sw - 1) as usize * 4;
@@ -2239,7 +2243,9 @@ fn lens(
             let key=(-ny*0.85-nx*0.15).max(0.);
             let glint=(2.*nx*ny).max(0.).powi(4);
             let lit=(0.35+0.65*key+0.57*glint).min(1.);
-            let (gain, spec) = rim_light(depth, band, lit); let spec=spec*shine;
+            let (raw_gain, spec) = rim_light(depth, band, lit);
+            let gain = 1.0 + (raw_gain - 1.0) * shine.clamp(0.0, 2.0);
+            let spec = spec * shine;
             let cov = (0.5 - d).clamp(0.0, 1.0); // anti-aliased edge
             let o = ((j * pw + i) * 4) as usize;
             for k in 0..3 {
@@ -2249,8 +2255,9 @@ fn lens(
         }
     }
     // Scale premultiplied pixels together. The native material skips this pass.
+    // Allow trans > 50 to reach airy ~20% opacity for a clean borderless macOS-style dock.
     if trans!=50 {
-        let opacity=256-(trans.saturating_sub(50) as u16)*2;
+        let opacity=256-(trans.saturating_sub(50) as u16)*4;
         let veil=50u16.saturating_sub(trans as u16)*4;
         for p in od.chunks_exact_mut(4){
             let a=p[3] as u16;
