@@ -58,6 +58,24 @@ pub fn render(spec: &str, exe: Option<&str>, px: u32) -> Option<Pixmap> {
         .or_else(|| crate::shell::icon(exe?, px.max(128))))
 }
 
+/// Optional custom Trash artwork placed in `%APPDATA%\MacDock-Preview-V2\icon-adjustments\`
+/// as `trash-empty.png` and `trash-full.png` (falls back to `trash.png` or the system icon).
+pub fn trash(empty: bool, px: u32) -> Option<Pixmap> {
+    let dir = PathBuf::from(crate::config::dir()).join("icon-adjustments");
+    let primary = dir.join(if empty { "trash-empty.png" } else { "trash-full.png" });
+    let fallback = dir.join("trash.png");
+    let path = if primary.is_file() {
+        primary
+    } else if fallback.is_file() {
+        fallback
+    } else {
+        return None;
+    };
+    let raw = crate::gfx::image_file(path.to_str()?, 256)
+        .filter(|p| p.pixels().iter().any(|b| b.alpha() >= 16))?;
+    Some(crate::tile::native_sized(raw, px, None))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

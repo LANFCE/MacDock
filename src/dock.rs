@@ -4641,7 +4641,13 @@ fn shell_tiles(configured: Option<String>, px: u32, max_age: Duration, seen: u64
         let spawned=std::thread::Builder::new().name("shell-tiles".into()).spawn(move || {
             use windows::Win32::System::Com::{CoInitializeEx,CoUninitialize,COINIT_APARTMENTTHREADED};
             let initialized=unsafe { CoInitializeEx(None,COINIT_APARTMENTTHREADED).is_ok() };
-            let trash=shell::icon(TRASH,px).map(|p|tile::native(p,px));
+            let empty = unsafe {
+                use windows::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
+                let mut info = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+                SHQueryRecycleBinW(PCWSTR::null(), &mut info).is_ok() && info.i64NumItems == 0
+            };
+            let trash = crate::icon_adjustments::trash(empty, px)
+                .or_else(|| shell::icon(TRASH, px).map(|p| tile::native(p, px)));
             tiles().publish(&job, |l| replace_tile(&mut l.trash_icon,trash),false);
             let dir=job.0.clone().filter(|d|std::path::Path::new(d).is_dir()).or_else(downloads_dir);
             let icon=dir.as_deref().and_then(|d|shell::icon(d,px)).map(|p|tile::native(p,px));
