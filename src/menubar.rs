@@ -122,6 +122,7 @@ enum Item {
     Apps,
     Search,
     Cc,
+    Bell,
     Clock,
 }
 
@@ -184,6 +185,19 @@ impl ImeBadge {
             Self::Caps => (0x00, 0x28, 0x8A),
         }
     }
+}
+
+static NOTIF_HAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn watch_notifications() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = std::thread::Builder::new().name("notif-watch".into()).spawn(|| loop {
+            let has = !crate::badges::toasts().is_empty();
+            NOTIF_HAS.store(has, std::sync::atomic::Ordering::Relaxed);
+            std::thread::sleep(Duration::from_secs(10));
+        });
+    });
 }
 
 fn read_ime_badge(fallback_hwnd: HWND) -> ImeBadge {
@@ -813,6 +827,7 @@ pub struct MenuBar {
 
     battery: Option<(u8, bool, bool)>,
     net: Net,
+    notif_dot: bool,
     tracking: bool,
     dirty: bool,
     pub auto_hide_dock: bool,
@@ -831,11 +846,12 @@ impl MenuBar {
         let b = power();
         let n = read_net();
         watch_net();
+        watch_notifications();
         MenuBar {
             hwnd, shell: Shell::default(), dpi, screen_w: sw, screen_h: sh, appbar: false, hidden: false, over_app: false, tray, ime_on: true, ime: ImeBadge::En, opacity: 22, battery_pct,
             ai, ai_gen: u64::MAX, ai_pct: None, ai_available: false, ai_active: false,
             surface: None, dark_text: false, slots: Vec::new(), light:BarLight::default(), hover: None, open: None, target: HWND::default(),
-            profile: AppMenu::Generic, target_pid:0, app_name: "File Explorer".into(), names: HashMap::new(), clock: clock_text(), battery: b, net: n,
+            profile: AppMenu::Generic, target_pid:0, app_name: "File Explorer".into(), names: HashMap::new(), clock: clock_text(), battery: b, net: n, notif_dot: false,
             tracking: false, dirty: true, auto_hide_dock: false,dock_hidden:false, effect: 0,
             solid_opt: false, covered: false, solid_mix: 0.0, solid_dark: false, reduce_motion: false,
         }
@@ -1037,6 +1053,11 @@ impl MenuBar {
         if self.ime_on {
             self.poll_ime();
         }
+        let has_notif = NOTIF_HAS.load(std::sync::atomic::Ordering::Relaxed);
+        if has_notif != self.notif_dot {
+            self.notif_dot = has_notif;
+            self.dirty = true;
+        }
     }
 
     fn poll_ime(&mut self) {
@@ -1120,6 +1141,10 @@ impl MenuBar {
                     Item::Battery => shell::launch("ms-settings:batterysaver"),
                     Item::Net => shell::launch("ms-settings:network-wifi"),
                     Item::Ime => shell::launch("ms-settings:typing"),
+                    Item::Clock => {
+                        let s = &self.slots[i];
+                        return Some(BarAct::Flyout(Extra::Notifications, self.px(s.x), self.px(s.x + s.w)));
+                    }
                     _ => {}
                 }
             }
@@ -1266,7 +1291,7 @@ impl MenuBar {
     pub fn set_open_extra(&mut self, e: Option<Extra>) {
         let want = e.and_then(|e| {
             self.slots.iter().position(|s| {
-                matches!((s.item, e), (Item::Chevron, Extra::Tray) | (Item::Ai, Extra::Ai) | (Item::Battery, Extra::Battery) | (Item::Net, Extra::Wifi) | (Item::Cc, Extra::ControlCenter) | (Item::Clock, Extra::Calendar) | (Item::Apps, Extra::Launchpad) | (Item::Search, Extra::Spotlight))
+                matches!((s.item, e), (Item::Chevron, Extra::Tray) | (Item::Ai, Extra::Ai) | (Item::Battery, Extra::Battery) | (Item::Net, Extra::Wifi) | (Item::Cc, Extra::ControlCenter) | (Item::Bell, Extra::Notifications) | (Item::Clock, Extra::Calendar) | (Item::Apps, Extra::Launchpad) | (Item::Search, Extra::Spotlight))
             })
         });
         if want != self.open {
@@ -1284,7 +1309,8 @@ impl MenuBar {
             Extra::Battery => Item::Battery,
             Extra::Wifi => Item::Net,
             Extra::ControlCenter => Item::Cc,
-            Extra::Calendar | Extra::Notifications => Item::Clock,
+            Extra::Notifications => Item::Bell,
+            Extra::Calendar => Item::Clock,
             Extra::Settings => Item::Logo,
             Extra::Launchpad => Item::Apps,
             Extra::Spotlight => Item::Search,
@@ -1320,6 +1346,7 @@ impl MenuBar {
             Item::Battery => return Some(BarAct::Flyout(Extra::Battery, l, r)),
             Item::Net => return Some(BarAct::Flyout(Extra::Wifi, l, r)),
             Item::Cc => return Some(BarAct::Flyout(Extra::ControlCenter, l, r)),
+            Item::Bell => return Some(BarAct::Flyout(Extra::Notifications, l, r)),
             Item::Search => return Some(BarAct::Flyout(Extra::Spotlight, l, r)),
             Item::Apps => return Some(BarAct::Flyout(Extra::Launchpad, l, r)),
             Item::Clock => return Some(BarAct::Flyout(Extra::Calendar, l, r)),
@@ -1710,6 +1737,7 @@ impl MenuBar {
             Item::Search => self.text_w("\u{E721}", self.glyph_font(GLYPH_PX)),
             Item::Apps => 16.,
             Item::Cc => 19.0,
+            Item::Bell => 16.0,
             Item::Clock => self.text_w(&self.clock, self.font(500)),
         }
     }
@@ -1737,7 +1765,7 @@ impl MenuBar {
         if self.battery.is_some() {
             right.push(Item::Battery);
         }
-        right.extend([Item::Net, Item::Apps, Item::Search, Item::Cc, Item::Clock]);
+        right.extend([Item::Net, Item::Apps, Item::Search, Item::Cc, Item::Bell, Item::Clock]);
         let mut x = self.screen_w - SIDE;
         for it in right.into_iter().rev() {
             let w = self.content_w(it) + PAD_X * 2.0;
@@ -1924,6 +1952,7 @@ impl MenuBar {
                     }
                 }
                 Item::Cc => draw_cc(&mut content, cx, mid, dpi),
+                Item::Bell => draw_bell(&mut content, cx, mid, dpi, self.notif_dot),
                 Item::Clock => self.draw_text(&mut content, &self.clock, self.font(500), cx, mid),
             }
         }
@@ -2250,6 +2279,31 @@ fn draw_logo(pm: &mut Pixmap, x: f32, mid: f32, dpi: f32) {
 }
 
 /// Two switch pills, knob left in the top one and right in the bottom one.
+pub(crate) fn draw_bell(pm: &mut Pixmap, x: f32, mid: f32, dpi: f32, dot: bool) {
+    let cx = x + 8.0 * dpi;
+    let stroke = Stroke { width: 1.45 * dpi, line_cap: LineCap::Round, ..Default::default() };
+    let mut b = PathBuilder::new();
+    b.move_to(cx - 5.6 * dpi, mid + 3.2 * dpi);
+    b.cubic_to(cx - 4.4 * dpi, mid + 2.0 * dpi, cx - 4.4 * dpi, mid - 2.6 * dpi, cx - 3.6 * dpi, mid - 4.2 * dpi);
+    b.cubic_to(cx - 2.6 * dpi, mid - 6.0 * dpi, cx + 2.6 * dpi, mid - 6.0 * dpi, cx + 3.6 * dpi, mid - 4.2 * dpi);
+    b.cubic_to(cx + 4.4 * dpi, mid - 2.6 * dpi, cx + 4.4 * dpi, mid + 2.0 * dpi, cx + 5.6 * dpi, mid + 3.2 * dpi);
+    b.close();
+    if let Some(p) = b.finish() {
+        pm.stroke_path(&p, &white(245), &stroke, Transform::identity(), None);
+    }
+    if let Some(clapper) = PathBuilder::from_circle(cx, mid + 5.0 * dpi, 1.5 * dpi) {
+        pm.fill_path(&clapper, &white(245), FillRule::Winding, Transform::identity(), None);
+    }
+    if dot {
+        if let Some(d) = PathBuilder::from_circle(cx + 4.6 * dpi, mid - 4.6 * dpi, 2.3 * dpi) {
+            let mut p = Paint { anti_alias: true, ..Default::default() };
+            // BGRA surface: coral-red (#FF3B30).
+            p.set_color_rgba8(0x30, 0x3B, 0xFF, 255);
+            pm.fill_path(&d, &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+}
+
 pub(crate) fn draw_cc(pm: &mut Pixmap, x: f32, mid: f32, dpi: f32) {
     let (w, h, gap) = (19.0 * dpi, 6.9 * dpi, 2.2 * dpi);
     let top = mid - (h * 2.0 + gap) / 2.0;
