@@ -211,6 +211,10 @@ fn maximize_autohide_live() {
         .unwrap();
         let mut d = Dock::new(h, cfg, display);
         assert_eq!(d.bottom_gap(), 21.);
+        d.yield_edges(true);
+        assert!(d.slides_away() && !d.auto_hide_requested() && !d.fullscreen);
+        d.yield_edges(false);
+        assert!(!d.slides_away() && !d.cfg.auto_hide);
         d.cfg.dock_position = "left".into();
         assert_eq!(d.bottom_gap(), 5.);
         d.cfg.dock_position = "bottom".into();

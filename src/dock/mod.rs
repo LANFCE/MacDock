@@ -925,6 +925,7 @@ pub struct Dock {
     hidden: bool,
 
     maximized: bool,
+    yielding: bool,
     fullscreen: bool,
 
     sig: String,
@@ -1167,6 +1168,7 @@ impl Dock {
             awake: false,
             hidden: false,
             maximized: false,
+            yielding: false,
             fullscreen: false,
             sig: String::new(),
             refreshes: 0,

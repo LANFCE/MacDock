@@ -106,6 +106,29 @@ fn cache_misses_and_overlays_expire_with_scan() {
     assert!(!Scan::default().skip_process(2, |_| Some("chrome.exe".into())));
 }
 #[test]
+fn titled_game_yields_only_its_edges_and_keeps_normal_window_semantics() {
+    for n in 1..=3 {
+        let mut s = screen(n);
+        let m = s.rect;
+        let id = s.id;
+        let game = RECT { top: m.top + 4, right: m.right - 1, bottom: m.bottom - 1, ..m };
+        s.accept(window(4), 9, game, true);
+        let mut snap = Snapshot { screens: vec![s], ..Default::default() };
+        assert!(snap.crowded(id));
+        assert!(!snap.on(id) && !snap.policy(window(4), 9, false, true).pause);
+        assert_eq!(snap.primary_overlap(30), (n == 1, n == 1));
+        for r in [screen(n).work, RECT { left: m.left - 1920, ..m }, RECT { right: m.right - 600, ..m }] {
+            snap.screens[0].front = Some(r);
+            assert!(!snap.crowded(id));
+        }
+        snap.screens[0].front = Some(game);
+        snap.desktop = true;
+        assert!(!snap.crowded(id));
+        assert_eq!(snap.primary_overlap(30), (false, false));
+    }
+}
+
+#[test]
 fn solid_bar_looks_past_small_top_window() {
     let mut s = screen(1);
     let m = s.rect;

@@ -4,6 +4,19 @@ use super::*;
 impl Dock {
     // The persisted auto-hide preference is independent of transient window state.
     pub(super) fn slides_away(&self) -> bool {
+        self.yielding || self.auto_hide_requested()
+    }
+
+    pub(crate) fn yield_edges(&mut self, crowded: bool) {
+        if self.yielding != crowded {
+            // 仅改变触边与动画，不撤销 AppBar。否则工作区反复变化会使窗口抖动。
+            self.yielding = crowded;
+            self.sync_edge_timer();
+            self.wake();
+        }
+    }
+
+    pub(super) fn auto_hide_requested(&self) -> bool {
         self.cfg.auto_hide || (self.cfg.hide_maximized && self.maximized)
     }
 
@@ -38,7 +51,7 @@ impl Dock {
     }
 
     pub(super) fn apply_auto_hide(&mut self) {
-        if self.slides_away() {
+        if self.auto_hide_requested() {
             self.unreserve();
         } else {
             self.reserve();

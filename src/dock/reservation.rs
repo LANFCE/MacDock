@@ -21,7 +21,7 @@ impl Dock {
 
     /// Reserve the strip on the dock's edge so maximized windows stop short of it.
     pub(super) fn reserve(&mut self) {
-        if self.cfg.dock_hidden || self.slides_away() {
+        if self.cfg.dock_hidden || self.auto_hide_requested() {
             return;
         }
         let t = ((self.plate_h() + self.bottom_gap() * 2.0) * self.dpi).round() as i32;

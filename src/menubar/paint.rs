@@ -181,24 +181,39 @@ impl MenuBar {
             self.surface = Surface::new(w, h);
         }
         let dpi = self.dpi as f32;
-        // the content colour: white over the wallpaper, or the opposite of the solid colour once it is mostly solid;
-        // always white on the dark strip over a full-screen app
-        let text_dark = !self.over_app && if self.solid_mix >= 0.5 { !self.solid_dark } else { self.dark_text };
+        let dark_strip = self.over_app && !self.auto_hide;
+        let text_dark = !dark_strip && if self.solid_mix >= 0.5 { !self.solid_dark } else { self.dark_text };
         let mut pm = Pixmap::new(w, h).unwrap();
         // macOS 26: no bar at all, the content sits on the wallpaper. The bar's own pixels stay at alpha 1 so
         // the whole strip still takes clicks; hover / open highlights go on that layer, under the content.
-        if self.over_app {
-            // over a full-screen app: a dark strip of its own, so the content reads whatever the app shows under it
-            // (it takes the place of the solid bar: poll_covered leaves that off there)
+        if dark_strip {
+            // 只有用户要求在真正的非独占全屏上常驻时才使用深色对比底。
             pm.fill(Color::from_rgba8(0x1E, 0x1C, 0x1C, 0xEB));
         } else {
             let veil = 50u8.saturating_sub(gfx::material()[0]);
             let tone = if self.dark_text { 255 } else { 0 };
-            pm.fill(Color::from_rgba8(tone, tone, tone, 1 + veil * 2));
+            if self.overlaps {
+                // 触边覆盖标题时用已有壁纸样本挡住底下的文字，不抓取应用画面。
+                let fallback = if self.dark_text { 230 } else { 68 };
+                pm.fill(Color::from_rgba8(fallback, fallback, fallback, 255));
+                if let Some(strip) = self.frost.as_ref() {
+                    let transform =
+                        Transform::from_scale(w as f32 / strip.width() as f32, h as f32 / strip.height() as f32);
+                    let paint = PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+                    pm.draw_pixmap(0, 0, strip.as_ref(), &paint, transform, None);
+                }
+            } else {
+                pm.fill(Color::from_rgba8(tone, tone, tone, 1 + veil * 2));
+            }
             if self.solid_mix > 0.0 {
                 // a maximized window under the bar: a solid bar fades in over it, dark or light by the system theme
                 let v = if self.solid_dark { 30 } else { 246 };
-                pm.fill(Color::from_rgba8(v, v, v, (self.solid_mix * 255.0).round().max(1.0) as u8));
+                // 叠加在不透明底层上，淡入淡出期间也不能漏出应用标题。
+                let mut paint = Paint::default();
+                paint.set_color_rgba8(v, v, v, (self.solid_mix * 255.0).round().max(1.0) as u8);
+                if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, w as f32, h as f32) {
+                    pm.fill_rect(rect, &paint, Transform::identity(), None);
+                }
             }
         }
         let mut content = Pixmap::new(w, h).unwrap();
@@ -357,6 +372,7 @@ impl MenuBar {
     pub(super) fn load_frost(&mut self) {
         let fw = 128u32;
         let fh = (fw as f64 * self.screen_h / self.screen_w).round().max(1.0) as u32;
+        self.frost = None;
         if let Some(fr) = gfx::wallpaper(fw, fh) {
             let rows = ((fh as f64 * H / self.screen_h).ceil() as u32 + 1).min(fh);
             let d = fr.data();
@@ -366,6 +382,7 @@ impl MenuBar {
                 .map(|i| 0.0722 * d[i] as f64 + 0.7152 * d[i + 1] as f64 + 0.2126 * d[i + 2] as f64)
                 .sum();
             self.dark_text = n > 0 && sum / n as f64 / 255.0 > 0.62;
+            self.frost = tiny_skia::IntRect::from_xywh(0, 0, fw, rows).and_then(|rect| fr.clone_rect(rect));
         }
         self.dirty = true;
     }

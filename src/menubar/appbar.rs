@@ -34,9 +34,7 @@ impl MenuBar {
         }
         self.surface = None;
         self.dirty = true;
-        if !self.hidden {
-            self.reserve();
-        }
+        self.reserve();
     }
 
     pub(super) fn appbar_data(&self) -> APPBARDATA {
@@ -112,7 +110,7 @@ impl MenuBar {
     }
 
     pub(super) fn sync_visibility(&mut self) {
-        let watch = self.auto_hide && !self.suppressed;
+        let watch = (self.auto_hide || self.yielding) && !self.suppressed;
         unsafe {
             if watch {
                 if SetTimer(self.hwnd, TIMER_EDGE, 80, None) == 0 {
@@ -127,7 +125,7 @@ impl MenuBar {
     }
 
     pub(super) fn poll_edge(&mut self) {
-        if !self.auto_hide || self.suppressed {
+        if !(self.auto_hide || self.yielding) || self.suppressed {
             return;
         }
         let mut p = POINT::default();
@@ -137,7 +135,7 @@ impl MenuBar {
         self.pointer_at(p);
     }
     pub(super) fn pointer_at(&mut self, p: POINT) {
-        if !self.auto_hide || self.suppressed {
+        if !(self.auto_hide || self.yielding) || self.suppressed {
             return;
         }
         if self.open.is_some() || bar_pointer(p.x, p.y, self.px(self.screen_w), self.px(H), self.hidden) {

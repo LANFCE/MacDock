@@ -33,14 +33,29 @@ struct Screen {
     primary: bool,
     resolved: bool,
     owner: Option<Owner>,
+    // 同一次枚举中最上方的有效普通窗口。不要用工作区或前台窗口推测别的屏幕。
+    front: Option<RECT>,
 }
 
 impl Screen {
+    fn crowded(&self) -> bool {
+        let Some(r) = self.front else { return false };
+        // 容纳不可见边框和游戏居中留下的窄缝，拒绝正常工作区和跨屏窗口。
+        const FRAME_GAP: u32 = 16;
+        let m = self.rect;
+        self.owner.is_none()
+            && r != self.work
+            && r.left.abs_diff(m.left) <= FRAME_GAP
+            && r.right.abs_diff(m.right) <= FRAME_GAP
+            && r.top.abs_diff(m.top) <= FRAME_GAP
+            && r.bottom.abs_diff(m.bottom) <= FRAME_GAP
+    }
     fn accept(&mut self, hwnd: HWND, pid: u32, frame: RECT, caption: bool) {
         if self.resolved {
             return;
         }
         self.resolved = true; // 普通窗口也占住此屏的第一个有效位置。
+        self.front = Some(frame);
         if is_fullscreen_candidate(frame, self.rect, self.work, caption) {
             self.owner = Some(Owner { monitor: self.id, rect: self.rect, hwnd, pid });
         }
@@ -60,6 +75,24 @@ impl Snapshot {
     }
     pub fn on(&self, id: HMONITOR) -> bool {
         self.owners().any(|o| o.monitor == id)
+    }
+    // 有标题的窗口化游戏可能只留几像素边缘，客户区并未全屏。
+    // 只让本屏两栏临时退到边缘，不让它拥有 Stage 或暂停桌面动画。
+    pub fn crowded(&self, id: HMONITOR) -> bool {
+        !self.desktop && self.screens.iter().any(|s| s.id == id && s.crowded())
+    }
+    pub fn primary_overlap(&self, height: i32) -> (bool, bool) {
+        if self.desktop {
+            return (false, false);
+        }
+        let Some(s) = self.screens.iter().find(|s| s.primary) else { return (false, false) };
+        let overlaps = s.front.is_some_and(|r| {
+            r.top < s.rect.top.saturating_add(height)
+                && r.bottom > s.rect.top
+                && r.left < s.rect.right
+                && r.right > s.rect.left
+        });
+        (overlaps, s.crowded())
     }
     pub fn policy(&self, fg: HWND, fg_pid: u32, exclusive: bool, over: bool) -> Policy {
         let primary = self.screens.iter().any(|s| s.primary && s.owner.is_some());
@@ -237,10 +270,14 @@ impl Scan {
                     s.resolved = true;
                     return;
                 };
-                if qualifies(h, pid, r, s.rect, s.work, &mut self.history) && shell::window_pid(h) == pid {
-                    s.accept(h, pid, r, false);
-                } else {
-                    s.resolved = true;
+                let full = qualifies(h, pid, r, s.rect, s.work, &mut self.history);
+                if shell::window_pid(h) == pid {
+                    if full {
+                        s.accept(h, pid, r, false);
+                    } else {
+                        s.front = Some(r);
+                        s.resolved = true;
+                    }
                 }
             }
         }

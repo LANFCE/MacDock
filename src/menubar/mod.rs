@@ -215,10 +215,14 @@ pub struct MenuBar {
     appbar: bool,
     hidden: bool,
     auto_hide: bool,
+    // 窗口侵入保留区时临时让出边缘，不修改设置或撤销 AppBar。
+    yielding: bool,
+    overlaps: bool,
+    frost: Option<Pixmap>,
     seconds: bool,
     suppressed: bool,
     last_inside: std::time::Instant,
-    /// up over a full-screen app: drawn on a dark strip of its own (see set_over_app)
+    /// 用户选择在非独占全屏时保留顶栏。
     over_app: bool,
     tray: bool,
     ai: bool,
@@ -270,6 +274,9 @@ impl MenuBar {
             appbar: false,
             hidden: false,
             auto_hide: false,
+            yielding: false,
+            overlaps: false,
+            frost: None,
             seconds: false,
             suppressed: false,
             last_inside: std::time::Instant::now(),
@@ -328,18 +335,20 @@ impl MenuBar {
         (v * self.dpi).round() as i32
     }
 
-    /// The bar is up over a full-screen app (MenuBarFullscreen) instead of over the wallpaper. Its content normally
-    /// sits straight on the wallpaper, black or white to suit it; over an app that would be black text on a dark
-    /// video one moment and white on a bright page the next. So there it gets a dark strip of its own and white
-    /// content, like the macOS menu bar over a full-screen app.
-    pub fn set_over_app(&mut self, on: bool) -> bool {
-        if on != self.over_app {
-            self.over_app = on;
-            self.dirty = true;
-            self.render();
-            return true;
+    /// 在显示窗口之前一次提交背景和显隐策略，避免先露出上一帧的底色。
+    pub(crate) fn apply_context(&mut self, suppressed: bool, overlay: bool, overlaps: bool, yielding: bool) -> bool {
+        let entering = self.over_app != overlay;
+        let sync = self.suppressed != suppressed || (self.yielding != yielding && !self.auto_hide);
+        self.dirty |= entering || self.overlaps != overlaps;
+        self.over_app = overlay;
+        self.overlaps = overlaps;
+        self.yielding = yielding;
+        self.suppressed = suppressed;
+        if sync {
+            self.sync_visibility();
         }
-        false
+        self.render();
+        entering
     }
 
     /// Clock every second; battery too; the network every 5 s.
@@ -490,11 +499,7 @@ impl MenuBar {
                 // let Windows settle (several messages arrive per change), then refit once
                 SetTimer(self.hwnd, TIMER_DISPLAY, 400, None);
             },
-            BarEv::AppBar(1 /* ABN_POSCHANGED */) => {
-                if !self.hidden {
-                    self.reserve();
-                }
-            }
+            BarEv::AppBar(1 /* ABN_POSCHANGED */) => self.reserve(),
             BarEv::AppBar(2 /* ABN_FULLSCREENAPP */) => return Some(BarAct::Fullscreen),
             BarEv::AppBar(_) => {}
 
@@ -529,10 +534,10 @@ impl MenuBar {
         self.solid_opt.then(|| self.px(H))
     }
     pub fn poll_covered(&mut self, under_bar: bool) {
-        if !self.solid_opt || self.hidden {
+        if !self.solid_opt {
             return;
         }
-        // a full-screen window covers the bar too, but there the bar has its dark strip instead (set_over_app)
+        // 真全屏的对比底与普通窗口实色设置独立。
         let covered = !self.over_app && under_bar;
         self.set_covered(covered);
         self.render();
@@ -546,11 +551,13 @@ impl MenuBar {
         if on {
             self.solid_dark = crate::sysctl::system_dark();
         }
-        if self.reduce_motion {
+        // 隐藏期间只更新下一帧的目标，避免触边时带出旧状态。
+        if self.hidden || self.reduce_motion || unsafe { SetTimer(self.hwnd, TIMER_SOLID, 16, None) } == 0 {
+            unsafe {
+                let _ = KillTimer(self.hwnd, TIMER_SOLID);
+            }
             self.solid_mix = if on { 1.0 } else { 0.0 };
             self.dirty = true;
-        } else {
-            unsafe { SetTimer(self.hwnd, TIMER_SOLID, 16, None) };
         }
     }
 
@@ -692,5 +699,28 @@ fn auto_bar_live() {
     b.set_hidden(false);
     b.pointer_at(edge);
     assert!(!b.hidden && !b.appbar);
+    // 测试在私有桌面上执行，只操作夹具自己的非激活窗口，不向 Explorer 登记。
+    let pixel = |bar: &mut MenuBar| bar.surface.as_mut().unwrap().pixmap().pixels_mut()[0];
+    b.apply_context(false, false, false, false);
+    assert!(pixel(&mut b).alpha() < 128, "desktop should remain transparent");
+    let mut wallpaper = Pixmap::new(32, 2).unwrap();
+    wallpaper.fill(Color::from_rgba8(76, 81, 140, 255));
+    b.frost = Some(wallpaper);
+    b.apply_context(false, false, true, false);
+    assert_eq!(pixel(&mut b).alpha(), 255);
+    b.solid_mix = 0.25;
+    b.redraw();
+    assert_eq!(pixel(&mut b).alpha(), 255, "title must not bleed through");
+    b.solid_mix = 0.0;
+    b.auto_hide = false;
+    b.apply_context(false, false, true, true);
+    assert!(b.hidden && !b.suppressed);
+    b.pointer_at(edge);
+    assert!(!b.hidden && pixel(&mut b).alpha() == 255);
+    b.apply_context(true, false, true, false);
+    b.pointer_at(edge);
+    assert!(b.hidden);
+    b.apply_context(false, false, false, false);
+    assert!(!b.hidden && pixel(&mut b).alpha() < 128);
     b.shutdown();
 }

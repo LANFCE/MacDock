@@ -62,8 +62,8 @@ impl App {
         let transient = fg.is_invalid() || fg_pid == std::process::id();
         self.pause_desktop(policy.pause || (transient && self.fullscreen && snapshot.owners().next().is_some()));
         stage::fullscreen(&snapshot, exclusive);
-        self.dock.set_fullscreen(exclusive || snapshot.on(self.dock.display.id));
-        for d in &mut self.secondary {
+        for d in std::iter::once(&mut self.dock).chain(&mut self.secondary) {
+            d.yield_edges(!exclusive && snapshot.crowded(d.display.id));
             d.set_fullscreen(exclusive || snapshot.on(d.display.id));
         }
         let changed = self.bar_away != policy.hide_bar;
@@ -72,10 +72,8 @@ impl App {
             ai_usage::set_paused(policy.hide_bar);
         }
         if let Some(b) = self.bar.as_mut() {
-            if changed {
-                b.set_hidden(policy.hide_bar);
-            }
-            let entering = b.set_over_app(policy.overlay || (self.dock.cfg.bar_auto_hide && !policy.hide_bar));
+            let (overlaps, yielding) = snapshot.primary_overlap(b.bottom_px());
+            let entering = b.apply_context(policy.hide_bar, policy.overlay, overlaps, yielding);
             if policy.overlay && (entering || changed || self.bar_foreground != fg) {
                 // 视频有可能也是置顶窗口；不在每次拖动扫描时重排顶栏。
                 unsafe {
