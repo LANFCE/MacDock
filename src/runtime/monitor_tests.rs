@@ -28,6 +28,7 @@ fn apps_context_live() {
             bar_away: false,
             explorer_pid: None,
             desktop_pending: false,
+            desktop_lifted: false,
             started: [false; 4],
         };
         // Dock 在测试实例内命中图标。面板通过真实窗口消息接收客户区坐标。
@@ -170,6 +171,7 @@ fn secondary_toggle_preserves_primary_and_does_not_quit() {
         bar_away: false,
         explorer_pid: None,
         desktop_pending: false,
+        desktop_lifted: false,
         started: [false; 4],
     };
     app.reconcile_displays();

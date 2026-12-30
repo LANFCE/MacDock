@@ -57,6 +57,12 @@ pub(super) fn run(app: &mut App, overview_key: bool, notices_key: bool) {
     // SAFETY: 所有窗口与 MSG 均由本线程拥有。处理 Win32 消息时不借用事件队列。
     unsafe {
         let mut msg = MSG::default();
+        let dispatch_app = |msg: &MSG, app: &mut App| {
+            if msg.hwnd == app.dock.hwnd && desktop::settled(msg) {
+                app.desktop_pending = true;
+            }
+            dispatch(msg, &app.dock.cfg, overview_key, notices_key);
+        };
         let mut scans = Vec::new();
         let mut batch = Vec::new();
         'run: loop {
@@ -81,7 +87,7 @@ pub(super) fn run(app: &mut App, overview_key: bool, notices_key: bool) {
                 if !crate::platform::messages::next(&mut msg) {
                     break;
                 }
-                dispatch(&msg, &app.dock.cfg, overview_key, notices_key);
+                dispatch_app(&msg, app);
             }
             // Do not let a flood of window messages monopolize a display frame.
             // Never drop input or timer messages: resume the pump on the next frame.
@@ -92,7 +98,7 @@ pub(super) fn run(app: &mut App, overview_key: bool, notices_key: bool) {
                 if msg.message == WM_QUIT {
                     break 'run;
                 }
-                dispatch(&msg, &app.dock.cfg, overview_key, notices_key);
+                dispatch_app(&msg, app);
                 if pumping.is_some_and(|t| t.elapsed().as_micros() >= 1800) || geometry::due(animating) {
                     break;
                 }

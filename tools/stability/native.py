@@ -49,7 +49,7 @@ GROUPS = {
         "restore_pair_live",
         "sync_batch_live",
     ),
-    "widget-input": ("widget_capture_handoff_live",),
+    "widget-input": ("widget_capture_handoff_live", "desktop_layer_recovery_live"),
     "widget-safety": (
         "widget_context_menu_and_drag_reject_external_layout_changes",
         "widget_editor_rejects_external_layout_replacement",

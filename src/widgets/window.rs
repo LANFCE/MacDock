@@ -384,6 +384,40 @@ fn destroy_owned(h: HWND) {
 }
 
 #[test]
+#[ignore = "isolated desktop: synthetic widgets, no real Explorer gesture"]
+fn desktop_layer_recovery_live() {
+    use super::set_raised;
+    crate::platform::require_fixture_desktop();
+    STARTED.set(true);
+    assert!(resize_hosts(2, true, make_window));
+    let (card, empty) = STATE.with_borrow_mut(|cards| {
+        cards[0].cfg.tiles = vec![crate::widget_cfg::Tile::new("clock")];
+        cards[1].cfg.tiles.clear();
+        (cards[0].hwnd, cards[1].hwnd)
+    });
+    unsafe {
+        let before = GetForegroundWindow();
+        set_raised(true);
+        let raised = || {
+            IsWindowVisible(card).as_bool()
+                && !IsIconic(card).as_bool()
+                && GetWindowLongPtrW(card, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0
+        };
+        assert!(raised());
+        let _ = ShowWindow(card, SW_HIDE);
+        assert!(!raised());
+        set_raised(true);
+        assert!(raised(), "late shell hide must not win against desktop reconciliation");
+        assert!(!IsWindowVisible(empty).as_bool(), "do not expose a blank widget host");
+        assert_eq!(GetForegroundWindow(), before);
+        set_raised(false);
+        assert_eq!(GetWindowLongPtrW(card, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize, 0);
+        assert!(IsWindowVisible(card).as_bool());
+    }
+    shutdown();
+}
+
+#[test]
 fn failed_hosts_do_not_create_slots_or_consume_media() {
     STARTED.set(true);
     assert!(resize_hosts(3, true, |_, _| None));

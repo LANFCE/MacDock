@@ -128,6 +128,7 @@ impl App {
                 // A foreground change can precede MINIMIZESTART in this same
                 // batch. Don't raise desktop windows over an in-flight overlay.
                 self.desktop_pending = is_desktop(HWND(h as *mut _));
+                desktop::settle_after_focus(self.dock.hwnd, self.desktop_pending);
                 if !self.desktop_pending {
                     self.keep_over_desktop(HWND(h as *mut _));
                 }

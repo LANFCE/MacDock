@@ -17,15 +17,12 @@ impl App {
         if !desktop && !requested {
             SHOW_DESKTOP.set(None);
         }
-        unsafe {
-            if up {
-                let f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-                for d in std::iter::once(&self.dock).chain(&self.secondary) {
-                    let _ = SetWindowPos(d.hwnd, HWND_TOPMOST, 0, 0, 0, 0, f);
-                }
-                if let Some(b) = self.bar.as_ref() {
-                    let _ = SetWindowPos(b.hwnd, HWND_TOPMOST, 0, 0, 0, 0, f);
-                }
+        if up {
+            for d in std::iter::once(&self.dock).chain(&self.secondary) {
+                d.raise_on_desktop();
+            }
+            if let Some(b) = self.bar.as_ref() {
+                b.raise_on_desktop();
             }
         }
         widgets::set_raised(up);
@@ -56,6 +53,13 @@ impl App {
             }
             return;
         };
+        // 前台已经是桌面时，三指下滑可能只有几何通知。复用全屏扫描，不再加钩子。
+        if snapshot.desktop_raised() != self.desktop_lifted {
+            self.desktop_lifted = snapshot.desktop_raised();
+            if is_desktop(fg) {
+                self.desktop_pending = true;
+            }
+        }
         let fg_pid = shell::window_pid(fg);
         let policy = snapshot.policy(fg, fg_pid, exclusive, self.dock.cfg.menu_bar_fullscreen);
         // SHQueryUserNotificationState 只报告系统状态，不能用于推断具体独占屏幕。

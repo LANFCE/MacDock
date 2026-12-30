@@ -47,6 +47,22 @@ pub(crate) unsafe fn layered(class: PCWSTR, title: PCWSTR, proc: WNDPROC, kind: 
     CreateWindowExW(style, class, title, WS_POPUP, 0, 0, 1, 1, None, None, hinst, None)
 }
 
+/// 只用于 UI 线程拥有且逻辑上应显示的分层窗口。Explorer 可能隐藏、最小化或仅改变了 Z 序。
+pub(crate) fn raise_on_desktop(h: HWND) {
+    unsafe {
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        }
+        let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        if !IsWindowVisible(h).as_bool() {
+            flags |= SWP_SHOWWINDOW;
+        }
+        if let Err(error) = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags) {
+            crate::platform::report_error("raise desktop layer", error);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -162,12 +162,20 @@ fn each(f: impl FnMut(&mut Widgets)) {
 
 /// Follow the desktop up while show desktop is on, back to the bottom when it ends.
 pub fn set_raised(on: bool) {
-    if RAISED.with(|r| r.replace(on)) == on {
+    // Explorer 在前台通知之后仍可能改动窗口。即使逻辑状态相同，也要重申上层位置。
+    if !RAISED.with(|r| r.replace(on)) && !on {
         return;
     }
-    each(|w| unsafe {
-        let after = if on { HWND_TOPMOST } else { HWND_BOTTOM };
-        let _ = SetWindowPos(w.hwnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    each(|w| {
+        if on {
+            if !w.cfg.tiles.is_empty() {
+                crate::platform::window::raise_on_desktop(w.hwnd);
+            }
+        } else {
+            unsafe {
+                let _ = SetWindowPos(w.hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+        }
     });
 }
 

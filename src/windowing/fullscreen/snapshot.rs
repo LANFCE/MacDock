@@ -70,6 +70,9 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    pub(crate) fn desktop_raised(&self) -> bool {
+        self.desktop
+    }
     pub fn owners(&self) -> impl Iterator<Item = Owner> + '_ {
         self.screens.iter().filter_map(|s| s.owner)
     }

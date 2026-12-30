@@ -151,6 +151,12 @@ impl MenuBar {
         }
     }
 
+    pub(crate) fn raise_on_desktop(&self) {
+        if !self.hidden && !self.suppressed {
+            crate::platform::window::raise_on_desktop(self.hwnd);
+        }
+    }
+
     pub fn set_hidden(&mut self, on: bool) {
         self.suppressed = on;
         self.sync_visibility();

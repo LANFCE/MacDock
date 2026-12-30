@@ -2,6 +2,12 @@
 use super::*;
 
 impl Dock {
+    pub(crate) fn raise_on_desktop(&self) {
+        if !self.hidden && !self.parked && !self.cfg.dock_hidden {
+            crate::platform::window::raise_on_desktop(self.hwnd);
+        }
+    }
+
     // The persisted auto-hide preference is independent of transient window state.
     pub(super) fn slides_away(&self) -> bool {
         self.yielding || self.auto_hide_requested()
