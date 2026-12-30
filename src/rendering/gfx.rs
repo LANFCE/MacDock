@@ -16,7 +16,7 @@ mod text;
 mod wallpaper;
 
 pub(crate) use desktop::{forget_desktop, wallpaper_probe};
-pub(crate) use device::{d3d, new_d3d, release_idle_device};
+pub(crate) use device::{d3d, d3d_pending, new_d3d, prepare_d3d, release_idle_device};
 #[cfg(test)]
 pub(crate) use glass::liquid_glass;
 pub(crate) use glass::{

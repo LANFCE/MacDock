@@ -44,6 +44,9 @@ const WM_CAPTION_NEAR: u32 = WM_APP + 9;
 pub(crate) const WM_STAGE_UP: u32 = WM_APP + 11;
 const WM_CAPTION_READY: u32 = WM_APP + 10;
 const TIMER_PRIME: usize = 5;
+const WM_DEVICE_WAKE: u32 = WM_APP + 12;
+const DEVICE_IDLE_MS: u32 = 45_000;
+static DEVICE_ASLEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod input;
 pub(crate) use input::stage_edge;
 use input::{
@@ -66,6 +69,7 @@ pub enum GenieEv {
     Captured(usize),
     Near(i32, i32),
     CaptionReady,
+    DeviceWake,
     Down(i32, i32),
     Up(isize, bool),
     Display,
@@ -258,6 +262,8 @@ impl Playhead {
 
 struct Anim {
     head: Playhead,
+    waiting_surface: Option<R>,
+    dock_cover: bool,
     initial_restore: bool,
     /// the windows animating together, back to front (the last one is the window in front)
     items: Vec<Item>,
@@ -400,6 +406,7 @@ pub struct Genie {
     stack_seq: u64,
     /// the windows of the last dock minimize, already placed in `stack` (their own minimize events follow)
     stack_batch: Vec<(isize, u32)>,
+    batch_sent: Option<Instant>,
 }
 
 mod cache;
@@ -447,11 +454,13 @@ impl Genie {
             stack: HashMap::new(),
             stack_seq: 0,
             stack_batch: Vec::new(),
+            batch_sent: None,
         })
     }
 
     pub fn start(&mut self) {
         system::suppress();
+        self.warm_device();
         self.clean_persisted();
         caption_zone(unsafe { GetForegroundWindow() });
         start_mouse_hook();
@@ -460,7 +469,15 @@ impl Genie {
         }
     }
 
+    fn warm_device(&self) {
+        if !self.paused && !self.gpu_tried && self.retry_gpu_at.is_none() {
+            DEVICE_ASLEEP.store(false, Ordering::Release);
+            crate::gfx::prepare_d3d();
+        }
+    }
+
     pub fn stop(&mut self) {
+        DEVICE_ASLEEP.store(false, Ordering::Release);
         // The animation setting can change while a restore is in flight.
         // Commit the accepted action exactly once, just as on game-mode entry.
         self.reset_overlay();
@@ -497,6 +514,7 @@ impl Genie {
                 self.snaps.retain(|&k, s| same_owner(k, s.pid) && IsIconic(hwnd_of(k)).as_bool());
                 // The overlay and driver resources were released together above.
             } else {
+                self.warm_device();
                 start_mouse_hook();
                 SetTimer(self.hwnd, TIMER_CAPTURE, 6000, None);
             }
@@ -541,10 +559,17 @@ impl Genie {
                 let mut input =
                     LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, ..Default::default() };
                 let h = unsafe { GetForegroundWindow() };
-                let idle = unsafe {
-                    GetLastInputInfo(&mut input).as_bool()
-                        && windows::Win32::System::SystemInformation::GetTickCount().wrapping_sub(input.dwTime) > 8_000
+                let idle_ms = unsafe {
+                    if GetLastInputInfo(&mut input).as_bool() {
+                        windows::Win32::System::SystemInformation::GetTickCount().wrapping_sub(input.dwTime)
+                    } else {
+                        0
+                    }
                 };
+                let idle = idle_ms > 8_000;
+                if !idle && DEVICE_ASLEEP.load(Ordering::Acquire) {
+                    self.warm_device();
+                }
                 if !idle {
                     self.heap_cooled = false;
                 }
@@ -555,6 +580,10 @@ impl Genie {
                     if self.gpu.take().is_some() {
                         self.gpu_tried = false;
                         self.gpu_area = None;
+                    }
+                    // 大缓冲在动画结束时已经释放。交互间隔内只保留设备，
+                    // 真实闲置后由第一条鼠标移动唤醒，键盘操作走既有计时器。
+                    if idle_ms >= DEVICE_IDLE_MS && !DEVICE_ASLEEP.swap(true, Ordering::AcqRel) {
                         crate::gfx::release_idle_device();
                     }
                     // Keep the current foreground and recent full-resolution frames. Cold
@@ -687,9 +716,9 @@ impl Genie {
                 if !self.busy() && self.armed.is_none() && self.gpu.take().is_some() {
                     self.gpu_tried = false;
                     self.gpu_area = None;
-                    crate::gfx::release_idle_device();
                 }
             }
+            GenieEv::DeviceWake => self.warm_device(),
             GenieEv::Timer(TIMER_PRIME) => self.clear_prime(),
             GenieEv::Near(x, y) => self.prime_caption(x, y),
             GenieEv::CaptionReady => self.stage_caption(),
@@ -708,7 +737,12 @@ impl Genie {
                     }
                 }
             }
-            GenieEv::Display => self.reset_overlay(),
+            GenieEv::Display => {
+                self.reset_overlay();
+                if !self.paused {
+                    DEVICE_ASLEEP.store(true, Ordering::Release);
+                }
+            }
         }
     }
 }

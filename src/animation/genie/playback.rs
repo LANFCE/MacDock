@@ -57,30 +57,18 @@ impl Genie {
             self.armed = None;
             ARMED_FOR.store(0, Ordering::Relaxed);
         }
-        // A keyboard or custom-caption minimize can arrive without a button down.
-        // A warm device can still have a hidden, resized or released swap chain.
-        // Publish the opaque first frame before allocating or submitting anything.
-        if !prepared && !restore && matches!(started, Then::Nothing) && !is_contour(&front.img) {
-            self.cover(&front.img, front.win);
-        }
+        // Dock 和标题栏都在建立交换链之前铺好首帧。真实窗口的
+        // SC_MINIMIZE 只能在该帧已可用之后发出，禁止先露出桌面。
+        let dock = matches!(started, Then::Minimize(_));
+        let covered = prepared || (!restore && !is_contour(&front.img) && self.cover(&front.img, front.win));
         // Size MSAA and both swap buffers for the actual mesh, not a 300% shadow
         // around the entire monitor and the Dock icon. Maximized windows are flat.
         let looks: Vec<_> = items.iter().map(|it| look_of(it.win)).collect();
         let area = items.iter().zip(&looks).fold(icon, |a, (it, k)| frame_bounds(a, it.win, k.margin as f64));
-        let setup = Instant::now();
-        self.ensure_surface(area);
-        let setup_ms = setup.elapsed().as_secs_f64() * 1000.;
-        let p0 = if restore { 1.0 } else { 0.0 };
-        let (raster, submit) = self.draw_set(&items, &looks, p0, icon, 1., pour);
-        let upload = self.gpu.as_ref().map_or(0., |g| g.upload_ms);
-        if diagnostics() {
-            log(&format!("setup {setup_ms:.2}ms first raster {raster:.2} submit {submit:.2}"));
-        }
-        unsafe {
-            let _ = ShowWindow(self.overlay(), SW_SHOWNOACTIVATE);
-        }
-        self.anim = Some(Anim {
+        let mut a = Anim {
             head: Playhead::new(),
+            waiting_surface: None,
+            dock_cover: dock && covered,
             initial_restore: restore,
             reverse_windows: if restore {
                 Vec::new()
@@ -109,8 +97,36 @@ impl Genie {
             done,
             finished: None,
             shown: None,
-            stats: Stats { upload, ..Default::default() },
-        });
+            stats: Stats::default(),
+        };
+        if !self.gpu_tried && crate::gfx::d3d_pending() {
+            // 刚唤醒时不阻塞消息泵，也不提前收走窗口。反向点击仍可撤销。
+            a.waiting_surface = Some(area);
+        } else if !self.begin_surface(&mut a, area) {
+            self.hide_overlay();
+            return false;
+        }
+        self.anim = Some(a);
+        true
+    }
+
+    fn begin_surface(&mut self, a: &mut Anim, area: R) -> bool {
+        let setup = Instant::now();
+        self.ensure_surface(area);
+        let setup_ms = setup.elapsed().as_secs_f64() * 1000.;
+        let p0 = if a.initial_restore { 1. } else { 0. };
+        let (raster, submit) = self.draw_set(&a.items, &a.looks, p0, a.icon, 1., a.pour);
+        if self.gpu.is_none() && self.surface.is_none() {
+            return false;
+        }
+        a.stats.upload = self.gpu.as_ref().map_or(0., |g| g.upload_ms);
+        if diagnostics() {
+            log(&format!("setup {setup_ms:.2}ms first raster {raster:.2} submit {submit:.2}"));
+        }
+        // SAFETY: 只显示当前 UI 线程拥有且已成功绘制的覆盖窗口，不激活。
+        unsafe {
+            let _ = ShowWindow(self.overlay(), SW_SHOWNOACTIVATE);
+        }
         true
     }
 
@@ -313,6 +329,20 @@ impl Genie {
             }
         }
         let Some(mut a) = self.anim.take() else { return };
+        if let Some(area) = a.waiting_surface.take() {
+            if crate::gfx::d3d_pending() && a.start.elapsed() < Duration::from_millis(350) {
+                a.waiting_surface = Some(area);
+                self.anim = Some(a);
+                return;
+            }
+            if !self.begin_surface(&mut a, area) {
+                // 即使两条渲染路径都不可用，仍须兑现已接受的窗口动作。
+                std::mem::replace(&mut a.started, Then::Nothing).run();
+                self.arrive(&mut a);
+                self.hide_overlay();
+                return;
+            }
+        }
         if let Some(f) = a.finished {
             if !a.restore {
                 self.hide_overlay(); // already inside the icon
@@ -342,11 +372,13 @@ impl Genie {
         }
         a.frame += 1;
         if a.frame == 3 {
-            // At least one compositor tick has passed since the GPU frame was shown.
-            if self.gpu.is_some() {
+            if self.gpu.is_some() && !a.dock_cover {
                 self.hide_cover();
             }
             LOOP.with(|c| c.set((0.0, 0.0, 0)));
+            if matches!(a.started, Then::Minimize(_)) {
+                self.batch_sent = Some(Instant::now());
+            }
             std::mem::replace(&mut a.started, Then::Nothing).run();
             a.start = Instant::now();
             a.vsync = next_vblank().map(|(v, _)| (v, v));
@@ -370,6 +402,11 @@ impl Genie {
         let cpu_start = diagnostics().then(Instant::now);
         let (arrived, p) = group_progress(&mut a.head, elapsed, a.duration, a.initial_restore);
         let (rt, pt) = self.draw_set(&a.items, &a.looks, p, a.icon, 1., a.pour);
+        // 真窗口最小化跨过一次合成刷新后，GPU 已经提交首个运动帧。
+        // CPU 路径直接复用同一个分层窗口，不能对它执行 SW_HIDE。
+        if a.frame == 4 && a.dock_cover && self.gpu.is_some() {
+            self.hide_cover();
+        }
         if a.frame > 3 && diagnostics() {
             let st = &mut a.stats;
             let now = Instant::now();

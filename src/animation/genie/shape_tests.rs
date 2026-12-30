@@ -178,6 +178,95 @@ fn minimize_cover_live() {
 }
 
 #[test]
+#[ignore = "requires a composited desktop and synthetic test surfaces"]
+fn dock_handoff_live() {
+    // 两个无焦点色块模拟应用及其下层。只读测试色块中心一点的分类，
+    // 不记录屏幕内容，不最小化桌面上其他进程的窗口。
+    use windows::Win32::Graphics::Dwm::DwmFlush;
+    unsafe {
+        let mut g = Genie::new();
+        let tile = create_overlay().expect("test background");
+        let app = create_overlay().expect("test foreground");
+        let mut backing = Surface::new(160, 120).unwrap();
+        backing.pixmap().fill(tiny_skia::Color::from_rgba8(26, 203, 38, 255));
+        backing.present(tile, 396, 292);
+        let _ = ShowWindow(tile, SW_SHOWNOACTIVATE);
+        let flush = || DwmFlush().unwrap();
+        let green = || {
+            let dc = GetDC(HWND::default());
+            assert!(!dc.0.is_null());
+            let rgb = GetPixel(dc, 472, 352).0;
+            ReleaseDC(HWND::default(), dc);
+            ((rgb >> 8) & 255) > 175 && (rgb & 255) < 65
+        };
+        flush();
+        assert!(green(), "no visible compositor test tile");
+        let mut flashes = 0;
+        for pass in 0..8 {
+            if pass % 2 == 0 {
+                g.last_overlay = Instant::now() - Duration::from_secs(3);
+                g.handle(GenieEv::Timer(TIMER_COOL));
+                assert!(g.gpu.is_none());
+                crate::gfx::release_idle_device();
+                g.warm_device();
+                let wait = Instant::now();
+                while crate::gfx::d3d_pending() && wait.elapsed() < Duration::from_secs(3) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                println!("device prepare_us={}", wait.elapsed().as_micros());
+            }
+            let (w, h) = if pass % 4 < 2 { (800, 540) } else { (1260, 740) };
+            let win = R { x: 80., y: 80., w: w as f64, h: h as f64 };
+            let icon = R { x: 660., y: 892., w: 48., h: 48. };
+            let mut image = Pixmap::new(w, h).unwrap();
+            image.fill(tiny_skia::Color::from_rgba8(168, 91, 69, 255));
+            let mut foreground = Surface::new(w, h).unwrap();
+            foreground.pixmap().data_mut().copy_from_slice(image.data());
+            foreground.present(app, 80, 80);
+            let _ = ShowWindow(app, SW_SHOWNOACTIVATE);
+            flush();
+            assert!(!green());
+            let start = Instant::now();
+            assert!(g.play(0, Arc::new(image), win, icon, false, Then::Minimize(vec![]), Then::Nothing, Pour::Down));
+            let admission = start.elapsed().as_micros();
+            let mut release = None;
+            let mut exposed = false;
+            let mut frames = 0;
+            let mut gaps = Vec::new();
+            let mut last = Instant::now();
+            let mut trace = String::new();
+            while g.busy() && start.elapsed() < Duration::from_secs(4) {
+                g.frame();
+                if release.is_none() && g.anim.as_ref().is_some_and(|a| matches!(a.started, Then::Nothing)) {
+                    release = Some(start.elapsed().as_micros());
+                    assert!(IsWindowVisible(g.hwnd).as_bool(), "opaque cover must survive the minimize request");
+                    let _ = ShowWindow(app, SW_HIDE);
+                }
+                flush();
+                let now = Instant::now();
+                gaps.push(now.duration_since(last).as_micros());
+                last = now;
+                let under = green();
+                trace.push(if under { '_' } else { '#' });
+                if (under && frames < 4) || (exposed && !under) {
+                    flashes += 1;
+                }
+                exposed |= under;
+                frames += 1;
+            }
+            assert!(exposed && release.is_some() && !g.busy());
+            gaps.sort_unstable();
+            println!("handoff pass={pass} gpu={} frames={frames} admission_us={admission} release_us={} p50_us={} p95_us={} trace={trace}",g.gpu.is_some(),release.unwrap(),gaps[frames/2],gaps[frames*95/100]);
+        }
+        g.reset_overlay();
+        for hwnd in [app, tile, g.hwnd] {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert_eq!(flashes, 0, "underlay visible before motion or between frames");
+    }
+}
+
+#[test]
 #[ignore = "isolated test windows and compositor"]
 fn minimize_underlay_live() {
     // A solid layered tile behind the overlay must appear once and never

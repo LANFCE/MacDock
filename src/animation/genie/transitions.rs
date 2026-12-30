@@ -1,6 +1,18 @@
 //! 将窗口最小化和恢复请求转为单个或成组的播放任务。
 use super::*;
 
+fn recent_dock_minimize(sent: Option<Instant>, now: Instant) -> bool {
+    sent.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(800))
+}
+
+#[test]
+fn echo_guard_expires_before_an_independent_minimize() {
+    let t = Instant::now();
+    assert!(!recent_dock_minimize(None, t));
+    assert!(recent_dock_minimize(Some(t), t + Duration::from_millis(650)));
+    assert!(!recent_dock_minimize(Some(t), t + Duration::from_secs(1)));
+}
+
 impl Genie {
     /// A window started minimizing (title bar, keyboard, anything): fly its snapshot into the dock.
     pub(crate) fn on_minimize_start(&mut self, h: HWND, icon: R, pour: Pour) {
@@ -22,7 +34,12 @@ impl Genie {
             None => false,
         };
         // A failed capture has no Item but still receives MINIMIZESTART.
-        if in_batch && self.anim.as_ref().is_some_and(|a| !a.initial_restore) {
+        // 自己提交的请求也会产生系统事件。驱动冷启或应用线程繁忙时，
+        // 事件可能在动画结束后才到，甚至发生在首帧抓取失败的回退路径。
+        if in_batch
+            && (self.anim.as_ref().is_some_and(|a| !a.initial_restore)
+                || recent_dock_minimize(self.batch_sent, Instant::now()))
+        {
             return;
         }
         if self.anim.as_ref().is_some_and(|a| a.items.iter().any(|it| it.h == key && it.pid == pid)) {
@@ -146,24 +163,19 @@ impl Genie {
         capture: Instant,
         images: Vec<GrabResult>,
     ) {
-        let others = open.iter().filter(|&&w| w != h).map(|w| w.0 as isize);
         let mut got: HashMap<isize, (Arc<Pixmap>, R)> =
             images.into_iter().map(|(k, img, r)| (k, (Arc::new(img), r))).collect();
-        if let Some(s) = self.snapshot(h.0 as isize) {
-            got.insert(h.0 as isize, (s.img.clone(), s.rect));
-        }
-        // a window DWM could not give back (covered Chrome draws nothing): the snapshot from when it was last
-        // in front, if it has not moved since
-        for k in others {
+        for &w in &open {
+            let k = w.0 as isize;
             if got.contains_key(&k) {
                 continue;
             }
             let Some(s) = self.snapshot(k) else { continue };
-            let same = window_rect(hwnd_of(k)).is_some_and(|r| {
+            let same = window_rect(w).is_some_and(|r| {
                 (r.left as f64, r.top as f64, (r.right - r.left) as f64, (r.bottom - r.top) as f64)
                     == (s.rect.x, s.rect.y, s.rect.w, s.rect.h)
             });
-            if same {
+            if same && (w != h || (!s.cold && !is_contour(&s.img))) {
                 got.insert(k, (s.img.clone(), s.rect));
             }
         }
@@ -185,12 +197,12 @@ impl Genie {
                     continue;
                 }
                 let snap = Snap { pid, cold: false, img: img.clone(), rect, at: Instant::now() };
-                self.persist(w, &snap); // the restore reads it back if memory has let it go
                 self.snaps.insert(k, snap);
                 items.push(Item { h: k, pid, img, win: rect });
             }
         }
         self.stack_batch.clear();
+        self.batch_sent = None;
         for w in stacking.into_iter().rev() {
             self.stack_seq += 1;
             let pid = shell::window_pid(w);
@@ -200,12 +212,23 @@ impl Genie {
             self.stack.insert(w.0 as isize, (pid, self.stack_seq));
             self.stack_batch.push((w.0 as isize, pid));
         }
-        self.prune();
-        if !self.play_set(items, icon, false, Then::Minimize(owners(open.iter().copied())), Then::Nothing, pour) {
+        // 前台抓取无效时不能把不相干的后方窗口瞬移到前台。
+        let ready = items.last().is_some_and(|it| it.h == h.0 as isize);
+        if !ready
+            || !self.play_set(items, icon, false, Then::Minimize(owners(open.iter().copied())), Then::Nothing, pour)
+        {
+            self.batch_sent = Some(Instant::now());
             minimize_all(&open);
         } else if diagnostics() {
             log(&format!("minimize admitted to first show {:.2}ms", capture.elapsed().as_secs_f64() * 1000.));
         }
+        // 将编码排队放在首帧提交之后。
+        for &w in &open {
+            if let Some(s) = self.snapshot(w.0 as isize) {
+                self.persist(w, s);
+            }
+        }
+        self.prune();
     }
 
     /// Plays the window coming out of the dock, then restores it. Restores at once if there is no snapshot.

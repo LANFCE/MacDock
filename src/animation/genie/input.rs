@@ -332,6 +332,13 @@ unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
             return LRESULT(1);
         }
         if w.0 == WM_MOUSEMOVE as usize {
+            // 钩子只发一次唤醒通知。设备初始化和窗口操作均不在此执行。
+            if DEVICE_ASLEEP.load(Ordering::Relaxed)
+                && DEVICE_ASLEEP.swap(false, Ordering::AcqRel)
+                && PostMessageW(ov, WM_DEVICE_WAKE, WPARAM(0), LPARAM(0)).is_err()
+            {
+                DEVICE_ASLEEP.store(true, Ordering::Release);
+            }
             // No window queries, capture or waiting in the input hook.
             let d = CAP_DPI.load(Ordering::Relaxed);
             let x = CAP_RIGHT.load(Ordering::Relaxed).saturating_sub(ms.pt.x);
@@ -440,6 +447,7 @@ unsafe extern "system" fn overlay_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) 
         WM_STAGE_UP => push(Ev::StageTap(w.0 as i32, l.0 as i32, false)),
         WM_DESKTOP_MENU => push(Ev::DesktopMenu(w.0 as i32, l.0 as i32)),
         WM_CAPTION_NEAR => push(Ev::Genie(GenieEv::Near(w.0 as u32 as i32, l.0 as i32))),
+        WM_DEVICE_WAKE => push(Ev::Genie(GenieEv::DeviceWake)),
         WM_CAPTION_READY => push(Ev::Genie(GenieEv::CaptionReady)),
         WM_HOOK_DOWN => push(Ev::Genie(GenieEv::Down(w.0 as u32 as i32, l.0 as i32))),
         WM_HOOK_UP => push(Ev::Genie(GenieEv::Up(l.0, w.0 != 0))),
