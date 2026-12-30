@@ -189,11 +189,15 @@ impl ImeBadge {
 
 static NOTIF_HAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+pub(crate) fn set_notif_dot(has: bool) {
+    NOTIF_HAS.store(has, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn watch_notifications() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let _ = std::thread::Builder::new().name("notif-watch".into()).spawn(|| loop {
-            let has = !crate::badges::toasts().is_empty();
+            let has = crate::badges::has_unread();
             NOTIF_HAS.store(has, std::sync::atomic::Ordering::Relaxed);
             std::thread::sleep(Duration::from_secs(10));
         });
