@@ -111,8 +111,7 @@ impl App {
     }
 
     pub(super) fn refresh_displays(&mut self, settled: bool) {
-        // a side dock is one strip, on the monitor at that edge of the desktop. A bottom dock stays on
-        // the primary, and SecondaryDocks adds the others.
+        // 三种位置都跟随主屏。设置中的“每个显示器显示底部 Dock”只扩展底部布局。
         let edge = config::DockEdge::parse(&self.dock.cfg.dock_position);
         let primary = display::dock_monitor(edge);
         if settled && primary == self.dock.display {

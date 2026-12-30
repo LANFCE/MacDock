@@ -125,14 +125,17 @@ fn all() -> Vec<Display> {
     out
 }
 
-/// The monitor the dock belongs on. A bottom dock stays on the primary. A left dock is the one at the
-/// left of the desktop, a right dock the one at the right: one dock, as on macOS, not a copy on each screen.
+/// DockPosition 的方向以主屏为准。副屏位于主屏右侧时，右边缘仍是主屏的 right。
 pub fn dock_monitor(edge: crate::config::DockEdge) -> Display {
-    home(edge, &all()).unwrap_or_else(Display::primary)
+    dock_home(edge, &all()).unwrap_or_else(Display::primary)
 }
 
-/// Which of `monitors` hosts a dock on `edge`. Ties prefer the primary, then the topmost.
-pub fn home(edge: crate::config::DockEdge, monitors: &[Display]) -> Option<Display> {
+fn dock_home(edge: crate::config::DockEdge, monitors: &[Display]) -> Option<Display> {
+    monitors.iter().find(|d| d.primary).copied().or_else(|| home(edge, monitors))
+}
+
+/// 热插拔尚未报告主屏时，保留旧版沿桌面外侧定位的回退策略。
+fn home(edge: crate::config::DockEdge, monitors: &[Display]) -> Option<Display> {
     let pick = match edge {
         crate::config::DockEdge::Bottom => monitors.iter().find(|d| d.primary),
         crate::config::DockEdge::Left => monitors.iter().min_by(|a, b| {
@@ -148,6 +151,25 @@ pub fn home(edge: crate::config::DockEdge, monitors: &[Display]) -> Option<Displ
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dock_position_tracks_the_primary_even_at_an_interior_seam() {
+        use crate::config::DockEdge::{Bottom, Left, Right};
+        let main = Display { scale: 1.25, ..mon(true, 0, 0, 2560, 1440) };
+        let right = mon(false, 2560, 0, 4480, 1200);
+        let left = mon(false, -1920, -300, 0, 780);
+        for edge in [Bottom, Left, Right] {
+            assert_eq!(dock_home(edge, &[left, right, main]), Some(main));
+            let new_main = Display { primary: true, ..right };
+            assert_eq!(dock_home(edge, &[Display { primary: false, ..main }, new_main]), Some(new_main));
+            assert_eq!(dock_home(edge, &[]), None);
+        }
+        let host = dock_home(Right, &[main, right]).unwrap();
+        assert_eq!(host.right_strip(316).left, 2244);
+        assert!(host.at_right(POINT { x: 2559, y: 70 }));
+        assert!(!host.at_right(POINT { x: 2560, y: 70 }));
+        assert_eq!(dock_home(Right, &[left, right]), Some(right));
+    }
+
     #[test]
     fn secondary_above_left_with_mixed_dpi() {
         let d = Display {
@@ -174,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn a_side_dock_sits_on_the_outer_monitor_and_the_bottom_one_stays_on_the_primary() {
+    fn physical_edge_fallback_uses_outer_monitor_for_sides_and_primary_for_bottom() {
         use crate::config::DockEdge;
         // primary in the middle, a screen to its left and one to its right
         let screens = [mon(false, -1920, 0, 0, 1080), mon(true, 0, 0, 1920, 1080), mon(false, 1920, 0, 3840, 1080)];
