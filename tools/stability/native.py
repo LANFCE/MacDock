@@ -29,7 +29,7 @@ GROUPS = {
     "app-menu": ("apps_context_live",),
     "shutdown": ("panel_shutdown_commits_once_live",),
     "display": ("preview_dwell_resets_on_display_change_live",),
-    "alerts": ("chat_alert_stream_live", "shared_notification_cursor_survives_monitor_removal"),
+    "alerts": ("chat_alert_stream_live", "shared_notification_cursor_survives_monitor_removal", "hidden_chat_identity_live"),
     "geometry": ("timer_live",),
     "dock": (
         "fullscreen_geometry_live",

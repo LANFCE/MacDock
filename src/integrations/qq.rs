@@ -15,6 +15,24 @@ fn main_window(class: &str, title: &str) -> bool {
     matches!(class, "Chrome_WidgetWin_1" | "TXGuiFoundation") && matches!(title.trim(), "QQ" | "腾讯QQ")
 }
 
+fn is_main(h: HWND) -> bool {
+    // SAFETY: 本地 UTF-16 缓冲区按 API 实际写入长度读取，不发送跨进程同步窗口消息。
+    unsafe {
+        let mut class = [0u16; 64];
+        let len = GetClassNameW(h, &mut class).max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..len]);
+        if !matches!(class.as_ref(), "Chrome_WidgetWin_1" | "TXGuiFoundation")
+            || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0
+            || GetWindow(h, GW_OWNER).is_ok_and(|owner| !owner.is_invalid())
+        {
+            return false;
+        }
+        let mut title = [0u16; 32];
+        let n = GetWindowTextW(h, &mut title).max(0) as usize;
+        main_window(&class, &String::from_utf16_lossy(&title[..n]))
+    }
+}
+
 fn target(spec: &str, exe: Option<&str>) -> Option<String> {
     let path = if let Some(path) = exe.filter(|p| p.to_ascii_lowercase().ends_with(".exe")) {
         path.to_owned()
@@ -45,18 +63,39 @@ impl Session {
     }
 
     pub fn restore(&self) -> bool {
+        self.restore_checked(native_transition)
+    }
+
+    fn restore_checked(&self, is_client: impl FnOnce(HWND) -> bool) -> bool {
         if self.ambiguous {
             return false;
         }
         let Some(h) = self.main else { return false };
-        if shell::window_pid(h) != self.pid || !native_transition(h) {
+        if shell::window_pid(h) != self.pid || !is_client(h) || !is_main(h) {
             return false;
         }
         if unsafe { IsWindowVisible(h).as_bool() } {
             shell::activate(h);
             return true;
         }
-        self.invoke_tray()
+        // 只在用户打开托盘浮窗时才有临时回调。普通点击通常没有注册记录，
+        // 可以复用已核实且唯一的 QQ 主窗，不能因此重开登录页。
+        if self.invoke_tray() {
+            return true;
+        }
+        // SAFETY: 不修改样式，不激活登录对话框或卡死的主窗。
+        if unsafe {
+            IsHungAppWindow(h).as_bool() || !windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(h).as_bool()
+        } || shell::window_pid(h) != self.pid
+            || !is_main(h)
+        {
+            return false;
+        }
+        if unsafe { ShowWindowAsync(h, SW_SHOW) }.as_bool() && shell::window_pid(h) == self.pid {
+            shell::activate(h);
+            return true;
+        }
+        false
     }
 
     pub fn invoke_tray(&self) -> bool {
@@ -77,18 +116,9 @@ impl Session {
 pub fn find(spec: &str, exe: Option<&str>) -> Option<Session> {
     let path = target(spec, exe)?;
     unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> BOOL {
-        let mut class = [0u16; 64];
-        let len = GetClassNameW(h, &mut class).max(0) as usize;
-        let class = String::from_utf16_lossy(&class[..len]);
-        if matches!(class.as_str(), "Chrome_WidgetWin_1" | "TXGuiFoundation")
-            && GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0
-            && !GetWindow(h, GW_OWNER).is_ok_and(|owner| !owner.is_invalid())
-        {
-            let mut title = [0u16; 32];
-            let n = GetWindowTextW(h, &mut title).max(0) as usize;
-            if main_window(&class, &String::from_utf16_lossy(&title[..n])) {
-                (*(lp.0 as *mut Vec<HWND>)).push(h);
-            }
+        // SAFETY: EnumWindows 同步借用本函数栈上的列表，回调不保留指针。
+        if is_main(h) {
+            (*(lp.0 as *mut Vec<HWND>)).push(h);
         }
         true.into()
     }
@@ -105,6 +135,56 @@ pub fn find(spec: &str, exe: Option<&str>) -> Option<Session> {
         }
     }
     session.main.map(|_| session)
+}
+
+#[test]
+#[ignore = "private desktop only, synthetic hidden QQ-style window"]
+fn hidden_chat_identity_live() {
+    use windows::{core::w, Win32::System::LibraryLoader::GetModuleHandleW};
+    // SAFETY: 仅在本测试进程注册窗口类和创建无数据的隐藏窗口。
+    unsafe {
+        let hinst = GetModuleHandleW(None).unwrap();
+        let name = w!("Chrome_WidgetWin_1");
+        use windows::Win32::Foundation::{LRESULT, WPARAM};
+        unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            DefWindowProcW(h, m, w, l)
+        }
+        let wc =
+            WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hinst.into(), lpszClassName: name, ..Default::default() };
+        assert_ne!(RegisterClassW(&wc), 0);
+        let h = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            name,
+            w!("QQ"),
+            WS_OVERLAPPEDWINDOW,
+            26,
+            26,
+            420,
+            360,
+            None,
+            None,
+            hinst,
+            None,
+        )
+        .unwrap();
+        assert!(!IsWindowVisible(h).as_bool() && is_main(h));
+        let mut s = Session::default();
+        s.record(h, std::process::id());
+        // 非 QQ 进程即使伪装成同类同名窗口，也不应触发唤起。
+        assert!(!s.restore() && !IsWindowVisible(h).as_bool());
+        assert!(s.restore_checked(|x| x == h));
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, h, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&msg);
+        }
+        assert!(IsWindowVisible(h).as_bool());
+        let _ = ShowWindow(h, SW_HIDE);
+        SetWindowTextW(h, w!("QQ 登录")).unwrap();
+        assert!(!s.restore_checked(|_| true));
+        assert!(!is_main(h));
+        DestroyWindow(h).unwrap();
+        assert!(!is_main(h));
+    }
 }
 
 #[test]
