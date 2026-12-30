@@ -92,6 +92,7 @@ const TIMER_REFRESH: usize = 1;
 const TIMER_DISPLAY: usize = 2;
 const TIMER_EDGE: usize = 3;
 const TIMER_TOASTS: usize = 4;
+const WM_TOASTS_READY: u32 = WM_APP + 815;
 const TIMER_BACKDROP: usize = 5;
 const TIMER_BACKDROP_RECHECK: usize = 6;
 /// slideshows, Spotlight and live wallpapers change the desktop without telling anyone
@@ -419,6 +420,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             ev(h, DockEv::Wake);
         }
         m if m == WM_APP + 814 => ev(h, DockEv::Settings),
+        WM_TOASTS_READY => ev(h, DockEv::Toasts),
         WM_MOUSEWHEEL => ev(h, DockEv::Volume((w.0 >> 16) as i16)),
         WM_CAPTURECHANGED => ev(h, DockEv::CancelPress),
         WM_CANCELMODE => {
@@ -950,7 +952,7 @@ pub struct Dock {
     // the last foreground window that isn't ours
     pub last_app: HWND,
     // badges
-    seen: Option<badges::Seen>,
+    seen: Option<Rc<std::cell::RefCell<badges::Seen>>>,
     /// icon size / magnification / tiles changed while a slider was dragged: cut the icons again on release
     look_pending: bool,
     toasts: Arc<Vec<(String, i64)>>,
@@ -1217,7 +1219,7 @@ impl Dock {
                 SetTimer(self.hwnd, TIMER_WALLPAPER, 5_000, None);
             }
             self.sync_edge_timer();
-            if self.cfg.badges {
+            if self.cfg.badges && self.main_dock() {
                 SetTimer(self.hwnd, TIMER_TOASTS, 3000, None);
             }
             let m = RegisterWindowMessageW(w!("SHELLHOOK"));

@@ -166,6 +166,24 @@ impl LauncherMap {
     }
 }
 
+fn notification_marks_path() -> String {
+    format!("{}\\seen.json", dir())
+}
+
+pub(crate) fn read_notification_marks() -> std::io::Result<Option<Value>> {
+    checked_read(&notification_marks_path())
+}
+
+pub(crate) fn mark_notification(id: &str, at: i64) -> std::io::Result<()> {
+    transaction_at(&notification_marks_path(), |old| {
+        let mut next = old.cloned().unwrap_or_else(|| serde_json::json!({}));
+        if next.get(id).is_none_or(|v| v.as_i64().is_some_and(|t| t < at)) {
+            next[id] = at.into();
+        }
+        Ok(next)
+    })
+}
+
 fn history_path() -> String {
     format!("{}\\apps_recent.txt", dir())
 }

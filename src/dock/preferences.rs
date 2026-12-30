@@ -151,7 +151,9 @@ impl Dock {
             unsafe {
                 if self.cfg.badges {
                     self.seen = Some(badges::Seen::load());
-                    SetTimer(self.hwnd, TIMER_TOASTS, 3000, None);
+                    if self.main_dock() {
+                        SetTimer(self.hwnd, TIMER_TOASTS, 3000, None);
+                    }
                 } else {
                     let _ = KillTimer(self.hwnd, TIMER_TOASTS);
                     self.seen = None;

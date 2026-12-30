@@ -92,7 +92,7 @@ impl Dock {
     /// Show the dock for a moment even when hidden: a genie aiming at it, an app asking for attention.
     pub(crate) fn peek(&mut self, seconds: f64) {
         // not over a full-screen app: there only the pointer on the bottom edge brings the dock up
-        if self.cfg.dock_hidden || !self.cfg.auto_hide || self.fullscreen {
+        if self.cfg.dock_hidden || !self.auto_hide_requested() || self.fullscreen || self.yielding {
             return;
         }
         let until = Instant::now() + Duration::from_secs_f64(seconds);

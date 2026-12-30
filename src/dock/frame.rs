@@ -197,12 +197,11 @@ impl Dock {
                 glide(it.presence, if it.leaving { 0. } else { 1. }, &mut it.presence_velocity, presence_step)
                     .clamp(0., 1.);
             if it.attention || it.attention_pending {
-                // stop once the user goes to the app (or its windows are gone), or after a few bounces like macOS
-                // does for a request, unless set to keep going until the app is opened (#32)
-                let timed_out =
-                    !self.cfg.attention_repeat && it.attention_started.elapsed().as_secs_f64() > ATTENTION_CYCLE * 5.0;
-                // a dialog of the app in front counts as the app (it is left out of `wins`)
-                if it.wins.is_empty() || it.wins.iter().any(|w| w.hwnd == fg || w.hwnd == fg_root) {
+                // 关闭到托盘时保留固定图标的未读点。无窗口时只弹一次周期，
+                // 避免退出后的应用在“持续提醒”模式下一直触发绘制。
+                let timed_out = (!self.cfg.attention_repeat || it.wins.is_empty())
+                    && it.attention_started.elapsed().as_secs_f64() > ATTENTION_CYCLE * 5.0;
+                if it.attention_expired(fg, fg_root) {
                     it.acknowledge();
                 } else if timed_out || self.cfg.reduce_motion {
                     it.attention = false;

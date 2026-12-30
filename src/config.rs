@@ -7,8 +7,8 @@ pub(crate) mod quick;
 mod storage;
 use storage::{checked_read, transaction};
 pub(crate) use storage::{
-    commit_tasks, dir, path, read_app_history, read_disk, read_display_profiles, tasks_path, update_app_history,
-    update_display_profiles, LauncherMap,
+    commit_tasks, dir, mark_notification, path, read_app_history, read_disk, read_display_profiles,
+    read_notification_marks, tasks_path, update_app_history, update_display_profiles, LauncherMap,
 };
 
 #[derive(Clone)]

@@ -9,19 +9,47 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use windows::core::{s, w};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 
-/// "(12) Inbox" → 12; "(99+) Chats" → 99.
-pub fn from_title(title: &str) -> u32 {
-    let Some(rest) = title.strip_prefix('(') else { return 0 };
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() || digits.len() > 4 {
+/// 括号前缀是通用格式。无空格、方括号和中文全角形式只对聊天客户端开放，
+/// 避免把普通文档名、项目编号、年份误报为消息。
+pub fn from_title(title: &str, chat: bool) -> u32 {
+    let title = title.trim_start();
+    let prefix = if chat {
+        ["微信", "腾讯QQ", "QQ", "WeChat", "Weixin"]
+            .into_iter()
+            .find_map(|name| title.strip_prefix(name).map(str::trim_start))
+    } else {
+        None
+    };
+    let s = prefix.unwrap_or(title);
+    let (rest, end) = match s.as_bytes().first() {
+        Some(b'(') => (&s[1..], ')'),
+        Some(b'[') if chat => (&s[1..], ']'),
+        _ if chat && s.starts_with('（') => (&s['（'.len_utf8()..], '）'),
+        _ => return 0,
+    };
+    let len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=4).contains(&len) {
         return 0;
     }
-    let after = &rest[digits.len()..];
-    let after = after.strip_prefix('+').unwrap_or(after);
-    if !after.starts_with(") ") && !after.starts_with(")\t") {
+    let after = &rest[len..];
+    let Some(tail) = after.strip_prefix('+').unwrap_or(after).strip_prefix(end) else { return 0 };
+    if (!chat && !tail.starts_with([' ', '\t'])) || (prefix.is_some() && !tail.trim().is_empty()) {
         return 0;
     }
-    digits.parse().unwrap_or(0)
+    rest[..len].parse().unwrap_or(0)
+}
+
+#[test]
+fn chat_titles_accept_localized_counts_without_treating_numbers_as_alerts() {
+    for (s, n) in [("(12)微信", 12), ("（23）微信", 23), ("[4] QQ", 4), ("QQ(99+)", 99), ("微信 （42）", 42)]
+    {
+        assert_eq!(from_title(s, true), n);
+        assert_eq!(from_title(s, false), 0);
+    }
+    assert_eq!(from_title("(99+) Inbox", false), 99);
+    for s in ["(0) QQ", "(12345) 微信", "WeChat (8) backup", "（x）", "2026", "(3]"] {
+        assert_eq!(from_title(s, true), 0);
+    }
 }
 
 // ---------- Action Center toasts (%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db)
@@ -37,17 +65,23 @@ type ColI64 = unsafe extern "C" fn(*mut c_void, c_int) -> i64;
 
 /// App id (AUMID) and arrival time (FILETIME UTC) of every toast in the Action Center.
 /// winsqlite3.dll ships with Windows; loaded at run time so the build needs no import library.
-pub fn toasts() -> Vec<(String, i64)> {
-    query(false).into_iter().map(|n| (n.app, n.at)).collect()
+pub(crate) fn toasts() -> Option<Vec<(String, i64)>> {
+    read_rows(false).map(|rows| rows.into_iter().map(|n| (n.app, n.at)).collect())
 }
+
 fn query(details: bool) -> Vec<Notice> {
+    read_rows(details).unwrap_or_default()
+}
+
+// 区分一次成功的空结果与系统通知库暂时繁忙，避免一次失败把红点清空。
+fn read_rows(details: bool) -> Option<Vec<Notice>> {
     let mut list = Vec::new();
     let db_path = format!(
         "{}\\Microsoft\\Windows\\Notifications\\wpndatabase.db",
         std::env::var("LOCALAPPDATA").unwrap_or_default()
     );
     if !std::path::Path::new(&db_path).exists() {
-        return list;
+        return None;
     }
     unsafe {
         static DLL: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
@@ -55,13 +89,13 @@ fn query(details: bool) -> Vec<Notice> {
             LoadLibraryExW(w!("winsqlite3.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_or(0, |m| m.0 as isize)
         }) as _);
         if lib.is_invalid() {
-            return list;
+            return None;
         }
         macro_rules! f {
             ($name:expr, $t:ty) => {
                 match GetProcAddress(lib, $name) {
                     Some(p) => std::mem::transmute::<unsafe extern "system" fn() -> isize, $t>(p),
-                    None => return list,
+                    None => return None,
                 }
             };
         }
@@ -74,21 +108,26 @@ fn query(details: bool) -> Vec<Notice> {
         let col_text: ColText = f!(s!("sqlite3_column_text"), ColText);
         let col_i64: ColI64 = f!(s!("sqlite3_column_int64"), ColI64);
 
-        let Ok(path) = CString::new(db_path) else { return list };
+        let Ok(path) = CString::new(db_path) else { return None };
         let mut db = std::ptr::null_mut();
         if open(path.as_ptr(), &mut db, 1 /* READONLY */, std::ptr::null()) != 0 {
             if !db.is_null() {
                 close(db);
             }
-            return list;
+            return None;
         }
         busy(db, 200);
         let fields = if details { ", substr(cast(n.Payload as text),1,16384)" } else { "" };
         let tail = if details { " order by n.ArrivalTime desc limit 60" } else { "" };
         let sql=CString::new(format!("select h.PrimaryId,n.ArrivalTime{fields} from Notification n join NotificationHandler h on h.RecordId=n.HandlerId where n.Type='toast'{tail}")).unwrap();
         let mut st = std::ptr::null_mut();
+        let mut status = -1;
         if prepare(db, sql.as_ptr(), -1, &mut st, std::ptr::null_mut()) == 0 {
-            while step(st) == 100 {
+            loop {
+                status = step(st);
+                if status != 100 {
+                    break;
+                }
                 let t = col_text(st, 0);
                 if !t.is_null() {
                     let app = CStr::from_ptr(t).to_string_lossy().into_owned();
@@ -101,8 +140,11 @@ fn query(details: bool) -> Vec<Notice> {
             finalize(st);
         }
         close(db);
+        if status != 101 {
+            return None;
+        }
     }
-    list
+    Some(list)
 }
 
 // ---------- when each app was last looked at, so toasts already seen don't keep a badge up
@@ -659,6 +701,19 @@ fn center_layout() {
 }
 #[test]
 #[ignore]
+fn shared_notification_cursor_survives_monitor_removal() {
+    let first = Seen::load();
+    let second = Seen::load();
+    let stamp = now_filetime() + 100;
+    first.borrow_mut().mark("Chat.probe", stamp);
+    assert!(second.borrow().at("CHAT.probe") >= stamp);
+    drop(first);
+    drop(second);
+    assert!(Seen::load().borrow().at("Chat.Probe") >= stamp);
+}
+
+#[test]
+#[ignore]
 fn notification_probe() {
     let rows = query(true);
     println!("{} entries, {} with text", rows.len(), rows.iter().filter(|n| !n.lines.is_empty()).count());
@@ -666,12 +721,8 @@ fn notification_probe() {
 }
 
 pub struct Seen {
-    map: HashMap<String, i64>, // lower-case AUMID → FILETIME
-    baseline: i64,             // first run: toasts from before MacDock knew about them don't count
-}
-
-fn seen_path() -> String {
-    format!("{}\\seen.json", crate::config::dir())
+    map: HashMap<String, i64>,
+    baseline: i64,
 }
 
 pub fn now_filetime() -> i64 {
@@ -680,40 +731,44 @@ pub fn now_filetime() -> i64 {
 }
 
 impl Seen {
-    pub fn load() -> Seen {
-        let mut map: HashMap<String, i64> = std::fs::read_to_string(seen_path())
-            .ok()
-            .and_then(|s| serde_json::from_str::<HashMap<String, i64>>(s.trim_start_matches('\u{feff}')).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(k, v)| (k.to_lowercase(), v))
-            .collect();
-        let baseline = match map.get("*") {
-            Some(&b) => b,
-            None => {
-                let b = now_filetime();
-                map.insert("*".into(), b);
-                b
-            }
+    // 所有屏幕只维护一份已读游标。最后一个 Dock 关闭后再释放。
+    pub fn load() -> std::rc::Rc<std::cell::RefCell<Seen>> {
+        use std::{
+            cell::RefCell,
+            rc::{Rc, Weak},
         };
-        let s = Seen { map, baseline };
-        s.save();
-        s
-    }
-
-    fn save(&self) {
-        let _ = std::fs::create_dir_all(crate::config::dir());
-        if let Ok(j) = serde_json::to_string(&self.map) {
-            let _ = std::fs::write(seen_path(), j);
-        }
+        thread_local! {static LIVE: RefCell<Weak<RefCell<Seen>>> = const { RefCell::new(Weak::new()) };}
+        LIVE.with_borrow_mut(|slot| {
+            if let Some(live) = slot.upgrade() {
+                return live;
+            }
+            let mut map: HashMap<_, _> = crate::config::read_notification_marks()
+                .ok()
+                .flatten()
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|(k, v)| Some((k.to_lowercase(), v.as_i64()?)))
+                .collect();
+            let baseline = *map.entry("*".into()).or_insert_with(|| {
+                let now = now_filetime();
+                let _ = crate::config::mark_notification("*", now);
+                now
+            });
+            let live = Rc::new(RefCell::new(Seen { map, baseline }));
+            *slot = Rc::downgrade(&live);
+            live
+        })
     }
 
     pub fn at(&self, app: &str) -> i64 {
         self.map.get(&app.to_lowercase()).copied().unwrap_or(self.baseline)
     }
 
-    pub fn mark(&mut self, app: &str) {
-        self.map.insert(app.to_lowercase(), now_filetime());
-        self.save();
+    pub fn mark(&mut self, app: &str, at: i64) {
+        let key = app.to_lowercase();
+        let at = at.max(now_filetime());
+        self.map.insert(key.clone(), at);
+        let _ = crate::config::mark_notification(&key, at);
     }
 }

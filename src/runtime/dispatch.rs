@@ -8,6 +8,13 @@ impl App {
         }
         match e {
             Ev::Dock(source, de) => {
+                if matches!(de, DockEv::Toasts) {
+                    self.dock.handle(DockEv::Toasts);
+                    for dock in &mut self.secondary {
+                        dock.handle(DockEv::Toasts);
+                    }
+                    return true;
+                }
                 // The periodic desktop render can stall the entire animation.
                 // Leave explicit wallpaper changes alone.
                 if matches!(de, DockEv::WallpaperCheck) {
