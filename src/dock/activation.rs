@@ -41,11 +41,21 @@ impl Dock {
         true
     }
 
+    pub(super) fn click_foreground(&self) -> HWND {
+        let fg = unsafe { GetForegroundWindow() };
+        if shell::window_pid(fg) == std::process::id() {
+            self.last_app
+        } else {
+            fg
+        }
+    }
+
     pub(super) fn click(&mut self, i: usize) -> Option<Act> {
         self.wake();
         let it = &mut self.items[i];
         if it.trash {
-            shell::launch(TRASH);
+            let fg = self.click_foreground();
+            self.trash_click.request(self.hwnd, fg);
             return None;
         }
         if it.stack {
@@ -79,7 +89,7 @@ impl Dock {
             self.launch_item(i);
             return None;
         }
-        let it = &mut self.items[i];
+        let it = &self.items[i];
         // the app the user was in, even if the dock itself somehow got focus
         if unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x12) } < 0 {
             let wins: Vec<_> = it.wins.iter().map(|w| w.hwnd).filter(|&h| !unsafe { IsIconic(h) }.as_bool()).collect();
@@ -92,10 +102,7 @@ impl Dock {
             crate::genie::minimize_all(&wins);
             return None;
         }
-        let mut fg = unsafe { GetForegroundWindow() };
-        if shell::window_pid(fg) == std::process::id() {
-            fg = self.last_app;
-        }
+        let fg = self.click_foreground();
         // a just-minimized last window can still be "foreground" while iconic: that one wants restoring
         if !unsafe { IsIconic(fg) }.as_bool() && it.wins.iter().any(|w| w.hwnd == fg) {
             // the app is in front and has more windows: the click goes to the next one, round and round (one
@@ -121,6 +128,11 @@ impl Dock {
     /// Screen rect (DIPs) of the dock icon that owns a window, for the genie to aim at.
     pub(crate) fn icon_rect_for(&mut self, hwnd: HWND) -> (f64, f64, f64, f64) {
         self.peek(1.4); // a hidden dock slides up to catch the window
+        if self.trash_click.aimed_at(hwnd) {
+            if let Some(it) = self.items.iter().find(|i| i.trash && !i.leaving) {
+                return self.icon_screen(it.x, it.size);
+            }
+        }
         let b = self.b();
         match self.items.iter().find(|i| !i.leaving && i.wins.iter().any(|w| w.hwnd == hwnd)) {
             Some(it) => self.icon_screen(it.x, it.size),

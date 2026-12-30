@@ -1000,6 +1000,8 @@ pub fn show_in_explorer(path: &str) {
     }
 }
 
+mod recycle;
+pub(crate) use recycle::{recycle_view, RecycleView};
 mod process;
 pub(crate) use process::{exe_name, query_process};
 

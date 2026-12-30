@@ -116,6 +116,7 @@ impl Dock {
                 }
             }
             DockEv::Toasts => self.poll_toasts(),
+            DockEv::TrashReady => return self.trash_click.ready(self.click_foreground()),
             DockEv::PinFiles(files, x, y) => {
                 let (ox, oy) = self.slide_offset();
                 let pos = self.along(x as f64 / self.dpi - self.win_x() - ox, y as f64 / self.dpi - self.win_y() - oy);

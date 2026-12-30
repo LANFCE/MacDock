@@ -17,6 +17,7 @@ mod paint;
 mod pointer;
 mod preferences;
 pub(crate) mod quick;
+mod recycle;
 mod reservation;
 mod visibility;
 use std::collections::HashMap;
@@ -93,6 +94,7 @@ const TIMER_DISPLAY: usize = 2;
 const TIMER_EDGE: usize = 3;
 const TIMER_TOASTS: usize = 4;
 const WM_TOASTS_READY: u32 = WM_APP + 815;
+const WM_TRASH_READY: u32 = WM_APP + 816;
 const TIMER_BACKDROP: usize = 5;
 const TIMER_BACKDROP_RECHECK: usize = 6;
 /// slideshows, Spotlight and live wallpapers change the desktop without telling anyone
@@ -146,6 +148,7 @@ pub enum DockEv {
     DisplaySettled,
     Edge,
     Toasts,
+    TrashReady,
     Wallpaper,
     WallpaperCheck,
     WallpaperSettle,
@@ -421,6 +424,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         }
         m if m == WM_APP + 814 => ev(h, DockEv::Settings),
         WM_TOASTS_READY => ev(h, DockEv::Toasts),
+        WM_TRASH_READY => ev(h, DockEv::TrashReady),
         WM_MOUSEWHEEL => ev(h, DockEv::Volume((w.0 >> 16) as i16)),
         WM_CAPTURECHANGED => ev(h, DockEv::CancelPress),
         WM_CANCELMODE => {
@@ -969,6 +973,7 @@ pub struct Dock {
     dl_dir: Option<String>,
     dl_icon: Option<Rc<Pixmap>>,
     trash_icon: Option<Rc<Pixmap>>,
+    trash_click: recycle::TrashClick,
 }
 
 mod profile;
@@ -1201,6 +1206,7 @@ impl Dock {
             dl_dir: None,
             dl_icon: None,
             trash_icon: None,
+            trash_click: Default::default(),
         }
     }
 
