@@ -48,6 +48,9 @@ impl Genie {
             self.retry_gpu_at = None;
             self.gpu_tried = false;
         }
+        if DEVICE_ASLEEP.load(Ordering::Acquire) {
+            self.warm_device();
+        }
         let front = items.last().unwrap();
         let prepared =
             !restore && n == 1 && self.armed.as_ref().is_some_and(|a| a.0 == front.h && Arc::ptr_eq(&a.1, &front.img));
@@ -334,6 +337,9 @@ impl Genie {
                 a.waiting_surface = Some(area);
                 self.anim = Some(a);
                 return;
+            }
+            if diagnostics() {
+                log(&format!("device wait {:.2}ms", a.start.elapsed().as_secs_f64() * 1000.));
             }
             if !self.begin_surface(&mut a, area) {
                 // 即使两条渲染路径都不可用，仍须兑现已接受的窗口动作。

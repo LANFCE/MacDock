@@ -171,10 +171,18 @@ impl Genie {
                 continue;
             }
             let Some(s) = self.snapshot(k) else { continue };
-            let same = window_rect(w).is_some_and(|r| {
+            // DWM 可见边界与 Win32 含透明边框的外框都是合法的抓图来源。
+            // 只接受与其中一个精确一致的快照，不能把移动前的画面顶上来。
+            let matches = |r: RECT| {
                 (r.left as f64, r.top as f64, (r.right - r.left) as f64, (r.bottom - r.top) as f64)
                     == (s.rect.x, s.rect.y, s.rect.w, s.rect.h)
-            });
+            };
+            let same = window_rect(w).is_some_and(matches)
+                || (w == h && {
+                    let mut outer = RECT::default();
+                    // SAFETY: 仅使用查询成功时完整写入的本地矩形。
+                    unsafe { GetWindowRect(w, &mut outer).is_ok() && matches(outer) }
+                });
             if same && (w != h || (!s.cold && !is_contour(&s.img))) {
                 got.insert(k, (s.img.clone(), s.rect));
             }
@@ -220,7 +228,12 @@ impl Genie {
             self.batch_sent = Some(Instant::now());
             minimize_all(&open);
         } else if diagnostics() {
-            log(&format!("minimize admitted to first show {:.2}ms", capture.elapsed().as_secs_f64() * 1000.));
+            let status = if self.anim.as_ref().is_some_and(|a| a.waiting_surface.is_some()) {
+                "waiting for device"
+            } else {
+                "first show"
+            };
+            log(&format!("minimize admitted to {status} {:.2}ms", capture.elapsed().as_secs_f64() * 1000.));
         }
         // 将编码排队放在首帧提交之后。
         for &w in &open {
@@ -339,7 +352,12 @@ impl Genie {
             log("restore could not start after admission");
             then.run();
         } else if diagnostics() {
-            log(&format!("restore admitted to first show {:.2}ms", admitted.elapsed().as_secs_f64() * 1000.));
+            let status = if self.anim.as_ref().is_some_and(|a| a.waiting_surface.is_some()) {
+                "waiting for device"
+            } else {
+                "first show"
+            };
+            log(&format!("restore admitted to {status} {:.2}ms", admitted.elapsed().as_secs_f64() * 1000.));
         }
     }
 }

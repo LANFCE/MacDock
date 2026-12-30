@@ -724,7 +724,12 @@ impl Genie {
             GenieEv::CaptionReady => self.stage_caption(),
             GenieEv::Timer(_) => {}
             GenieEv::Captured(id) => self.captured(id),
-            GenieEv::Down(x, y) => self.maybe_arm(x, y),
+            GenieEv::Down(x, y) => {
+                if DEVICE_ASLEEP.load(Ordering::Acquire) {
+                    self.warm_device();
+                }
+                self.maybe_arm(x, y);
+            }
             GenieEv::Up(key, near) => {
                 if self.armed.as_ref().is_some_and(|a| a.0 == key) {
                     if near {
