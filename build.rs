@@ -17,13 +17,13 @@ const COPYRIGHT: &str = "Copyright (c) 2026 Jayson Christopher Lim. MIT License.
 #[cfg(windows)]
 fn compile_genie() {
     use windows::{core::s, Win32::Graphics::Direct3D::Fxc::D3DCompile};
-    let src = include_bytes!("src/genie.hlsl");
+    let src = include_bytes!("src/animation/genie.hlsl");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    for (entry, profile, name) in [(s!("vs"),s!("vs_4_0"),"genie.vs"),(s!("ps"),s!("ps_4_0"),"genie.ps")] {
+    for (entry, profile, name) in [(s!("vs"), s!("vs_4_0"), "genie.vs"), (s!("ps"), s!("ps_4_0"), "genie.ps")] {
         unsafe {
             let mut code = None;
-            D3DCompile(src.as_ptr().cast(), src.len(), None, None, None, entry, profile, 0, 0,
-                &mut code, None).expect("compile genie shader");
+            D3DCompile(src.as_ptr().cast(), src.len(), None, None, None, entry, profile, 0, 0, &mut code, None)
+                .expect("compile genie shader");
             let blob = code.unwrap();
             let bytes = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
             fs::write(out.join(name), bytes).expect("write genie shader");
@@ -34,7 +34,7 @@ fn compile_genie() {
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(genie_embedded)");
-    println!("cargo:rerun-if-changed=src/genie.hlsl");
+    println!("cargo:rerun-if-changed=src/animation/genie.hlsl");
     #[cfg(windows)]
     compile_genie();
     println!("cargo:rerun-if-changed=build.rs");
@@ -53,10 +53,10 @@ fn main() {
     // Keep the upstream crate version independent of fork release resources.
     println!("cargo:rerun-if-changed=src/update.rs");
     let source = fs::read_to_string("src/update.rs").unwrap();
-    let tag = source.lines().find_map(|l|l.strip_prefix("pub const VERSION: &str = \"v")).unwrap();
-    let parts: Vec<u16> = tag.trim_end_matches("\";").split('.').map(|x|x.parse().unwrap()).collect();
+    let tag = source.lines().find_map(|l| l.strip_prefix("pub const VERSION: &str = \"v")).unwrap();
+    let parts: Vec<u16> = tag.trim_end_matches("\";").split('.').map(|x| x.parse().unwrap()).collect();
     assert!((2..=3).contains(&parts.len()));
-    let version = format!("{}.{}.{}.0", parts[0],parts[1],parts.get(2).unwrap_or(&0));
+    let version = format!("{}.{}.{}.0", parts[0], parts[1], parts.get(2).unwrap_or(&0));
     let obj = rsrc_object(&version_info(&version), manifest.to_string().as_bytes());
     let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("macdock-rsrc.o");
     fs::write(&path, obj).expect("unable to write resource object");
@@ -68,7 +68,7 @@ fn utf16z(s: &str) -> Vec<u8> {
 }
 
 fn pad4(b: &mut Vec<u8>) {
-    while b.len() % 4 != 0 {
+    while !b.len().is_multiple_of(4) {
         b.push(0);
     }
 }
@@ -101,7 +101,19 @@ fn version_info(version: &str) -> Vec<u8> {
     let ms = ((ma as u32) << 16) | mi as u32;
     let ls = (pa as u32) << 16;
     let fixed: Vec<u8> = [
-        0xFEEF04BD, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, /* VOS_NT_WINDOWS32 */ 1, /* VFT_APP */ 0, 0, 0,
+        0xFEEF04BD,
+        0x0001_0000,
+        ms,
+        ls,
+        ms,
+        ls,
+        0x3F,
+        0,
+        0x0004_0004,
+        /* VOS_NT_WINDOWS32 */ 1,
+        /* VFT_APP */ 0,
+        0,
+        0,
     ]
     .iter()
     .flat_map(|d: &u32| d.to_le_bytes())
@@ -113,7 +125,6 @@ fn version_info(version: &str) -> Vec<u8> {
         0,
         true,
         &[
-
             string("FileDescription", DESCRIPTION),
             string("FileVersion", &v4),
             string("InternalName", "macdock"),
@@ -121,7 +132,6 @@ fn version_info(version: &str) -> Vec<u8> {
             string("OriginalFilename", "macdock.exe"),
             string("ProductName", PRODUCT),
             string("ProductVersion", version),
-
         ],
     );
     let strings = node("StringFileInfo", &[], 0, true, &[table]);

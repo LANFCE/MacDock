@@ -60,6 +60,9 @@ Reject {Feed @(97,98)}
 Reject {Feed @(97,98,99,100)}
 Feed @(97,98,99)
 if ($mode -ne 'ready') {throw 'Transfer'}
+if ($data -or $task -or $stream -or $http -or $response) {throw 'Transfer buffers retained'}
+$lastData=[DateTime]::UtcNow.AddSeconds(-50)
+Reject {ReadTransfer}
 ShowRelease $release $pkg
 if ($ui.Go.Content -ne '下载更新') {throw 'UI'}
 $root=[IO.Path]::Combine([IO.Path]::GetTempPath(),[guid]::NewGuid().ToString('N'))
@@ -76,5 +79,76 @@ try {
     try {Reject {ReplaceFiles $root $stage @('old') {}}} finally {$lock.Dispose()}
     ReplaceFiles $root $stage @('old') {}
     if ([IO.File]::ReadAllText($root+'/old') -ne 'changed') {throw 'Replace'}
+    $stage=$root+'/next'
+    [void][IO.Directory]::CreateDirectory($stage)
+    [IO.File]::WriteAllText($stage+'/old','updated')
+    $restored=$false
+    try {
+        ReplaceFiles $root $stage @('old') {
+            [IO.File]::Move($stage+'/old.previous',$stage+'/held')
+            throw 'Missing backup'
+        }
+    } catch {$restored=$_.Exception.Message -eq 'RESTORE'}
+    if (!$restored -or ![IO.File]::Exists($root+'/old')) {throw 'Lost destination'}
+    [IO.File]::WriteAllText($root+'/macdock.exe','stub')
+    $script:started=$false
+    Reject {WithCheckedBundle $root @{'macdock.exe'='different'} {$script:started=$true}}
+    if ($script:started) {throw 'Unverified launch'}
+    [IO.File]::WriteAllText($root+'/config.json','settings')
+    [IO.File]::WriteAllText($root+'/notes.txt','notes')
+    $existing=@('old','optional','macdock.exe')
+    $previous=CurrentBundle $root $existing
+    if ($previous.Count -ne 2) {throw 'Wrong previous bundle'}
+    [IO.File]::WriteAllText($stage+'/macdock.exe','replacement')
+    Reject {ReplaceFiles $root $stage @('macdock.exe') {throw 'Startup failed'}}
+    WithCheckedBundle $root $previous {
+        Reject {[IO.File]::WriteAllText($root+'/macdock.exe','locked')}
+        $script:started=$true
+    }
+    if (!$script:started) {throw 'Recovery failed'}
+    if ([IO.File]::ReadAllText($root+'/config.json') -ne 'settings' -or [IO.File]::ReadAllText($root+'/notes.txt') -ne 'notes') {throw 'User data changed'}
+    $script:restarts=0
+    if ((RecoveryFailure 'RESTORE' {$script:restarts++}) -ne 'RESTORE' -or $script:restarts) {throw 'Started an incomplete rollback'}
+    $failed=RecoveryFailure 'Update failed' {WithCheckedBundle $root $previous {throw 'Restart failed'}}
+    if ($failed -ne 'Restart failed') {throw 'Lost recovery failure'}
+    $success=RecoveryFailure 'Update failed' {WithCheckedBundle $root $previous {$script:restarts++}}
+    if ($null -ne $success -or $script:restarts -ne 1) {throw 'Wrong restart count'}
+    $script:started=$false
+    [IO.File]::WriteAllText($root+'/old','changed after rollback')
+    Reject {WithCheckedBundle $root $previous {$script:started=$true}}
+    if ($script:started) {throw 'Changed previous bundle was launched'}
+    [IO.File]::SetAttributes($root+'/old','ReadOnly')
+    try {Reject {CurrentBundle $root $existing}}
+    finally {[IO.File]::SetAttributes($root+'/old','Normal')}
+    Reject {CurrentBundle $root @('old')}
+    Reject {CurrentBundle $root @('scripts','macdock.exe')}
+    function TestZip($names,$empty=$false) {
+        $mem=[IO.MemoryStream]::new()
+        $zip=[IO.Compression.ZipArchive]::new($mem,'Create',$true)
+        try {
+            foreach ($name in $names) {
+                $s=$zip.CreateEntry($name).Open()
+                try {if (!$empty) {$s.WriteByte(1)}} finally {$s.Dispose()}
+            }
+        } finally {$zip.Dispose()}
+        $bytes=$mem.ToArray()
+        $mem.Dispose()
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try {$hash=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}
+        finally {$sha.Dispose()}
+        StageZip $bytes @{size=$bytes.Length;hash=$hash} $dest @{}
+    }
+    $dest=$root+'/zip'
+    $names=PackageFiles
+    $bad=$names.Clone()
+    foreach ($name in 'MACDOCK.EXE','config.json',$names[1],'scripts\IconRules.cs') {
+        $bad[0]=$name
+        Reject {TestZip $bad}
+    }
+    Reject {TestZip $names[1..15]}
+    Reject {TestZip $names $true}
+    if ([IO.Directory]::Exists($dest)) {throw 'Invalid layout left staged files'}
+    $valid=@(TestZip $names)
+    if ($valid.Count -ne 16 -or $valid[-1] -cne 'macdock.exe') {throw 'Wrong install order'}
 } finally {if ([IO.Directory]::Exists($root)) {[IO.Directory]::Delete($root,$true)}}
 'TEST_OK'

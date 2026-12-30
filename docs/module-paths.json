@@ -1,0 +1,475 @@
+{
+  "src/ai_usage.rs": [
+    "src/integrations/ai_usage.rs",
+    "src/integrations/ai_usage/providers.rs"
+  ],
+  "src/ai_usage/antigravity.rs": [
+    "src/integrations/ai_usage/antigravity.rs"
+  ],
+  "src/app_alias.rs": [
+    "src/integrations/app_alias.rs"
+  ],
+  "src/apps.rs": [
+    "src/launcher/apps.rs",
+    "src/launcher/apps/categories.rs",
+    "src/launcher/apps/ordering.rs",
+    "src/launcher/apps/paint.rs",
+    "src/launcher/apps/tests.rs",
+    "src/launcher/catalog.rs",
+    "src/launcher/history.rs",
+    "src/launcher/search.rs",
+    "src/launcher/mod.rs"
+  ],
+  "src/backdrop.rs": [
+    "src/rendering/backdrop.rs",
+    "src/rendering/backdrop/cleanup.rs",
+    "src/rendering/backdrop/device.rs",
+    "src/rendering/backdrop/device/offscreen.rs",
+    "src/rendering/backdrop/layout.rs",
+    "src/rendering/backdrop/readback.rs",
+    "src/rendering/backdrop/regions.rs",
+    "src/rendering/backdrop/retirement.rs",
+    "src/rendering/backdrop/session.rs",
+    "src/rendering/backdrop/worker.rs",
+    "src/platform/window_class.rs"
+  ],
+  "src/backdrop/idle_tests.rs": [
+    "src/rendering/backdrop/idle_tests.rs"
+  ],
+  "src/badges.rs": [
+    "src/flyout/badges.rs"
+  ],
+  "src/claude_oauth.rs": [
+    "src/integrations/claude_oauth.rs"
+  ],
+  "src/compat.rs": [
+    "src/platform/compat.rs"
+  ],
+  "src/config.rs": [
+    "src/config.rs",
+    "src/config/codec.rs",
+    "src/config/quick.rs",
+    "src/config/storage.rs",
+    "src/config/tests.rs"
+  ],
+  "src/desktop_slide.rs": [
+    "src/animation/desktop_slide.rs"
+  ],
+  "src/diagnostics.rs": [
+    "src/diagnostics/mod.rs",
+    "src/diagnostics/soak_tests.rs"
+  ],
+  "src/display.rs": [
+    "src/platform/display.rs"
+  ],
+  "src/dock.rs": [
+    "src/dock/mod.rs",
+    "src/dock/activation.rs",
+    "src/dock/applications.rs",
+    "src/dock/attention.rs",
+    "src/dock/display_tests.rs",
+    "src/dock/events.rs",
+    "src/dock/frame.rs",
+    "src/dock/glass.rs",
+    "src/dock/icon_cache.rs",
+    "src/dock/item_identity_tests.rs",
+    "src/dock/layout.rs",
+    "src/dock/menus.rs",
+    "src/dock/motion.rs",
+    "src/dock/paint.rs",
+    "src/dock/pointer.rs",
+    "src/dock/preferences.rs",
+    "src/dock/profile.rs",
+    "src/dock/reservation.rs",
+    "src/dock/shell_tiles.rs",
+    "src/dock/visibility.rs",
+    "src/dock/window_cycle.rs",
+    "src/platform/capture.rs",
+    "src/platform/window.rs"
+  ],
+  "src/dock_controls.rs": [
+    "src/dock/controls.rs",
+    "src/dock/controls/layout.rs",
+    "src/dock/controls/paint.rs"
+  ],
+  "src/dock_groups.rs": [
+    "src/dock/groups.rs"
+  ],
+  "src/dock_snow.rs": [
+    "src/animation/dock_snow.rs"
+  ],
+  "src/dropfiles.rs": [
+    "src/input/dropfiles.rs"
+  ],
+  "src/fan.rs": [
+    "src/windowing/fan.rs",
+    "src/windowing/fan/cards.rs",
+    "src/windowing/fan/layout.rs",
+    "src/windowing/fan/tests.rs",
+    "src/platform/messages.rs",
+    "src/windowing/preview_worker.rs"
+  ],
+  "src/fly_ai.rs": [
+    "src/menubar/fly_ai.rs"
+  ],
+  "src/fly_battery.rs": [
+    "src/menubar/fly_battery.rs"
+  ],
+  "src/fly_cal.rs": [
+    "src/menubar/fly_cal.rs"
+  ],
+  "src/fly_cc.rs": [
+    "src/menubar/fly_cc.rs",
+    "src/menubar/fly_cc/system.rs",
+    "src/menubar/fly_cc/paint.rs"
+  ],
+  "src/fly_ime.rs": [
+    "src/flyout/ime.rs"
+  ],
+  "src/fly_settings.rs": [
+    "src/settings/fly_settings.rs",
+    "src/settings/schema.rs",
+    "src/settings/widgets_ui.rs"
+  ],
+  "src/fly_tray.rs": [
+    "src/tray/fly_tray.rs"
+  ],
+  "src/fly_widgets.rs": [
+    "src/widgets/fly_widgets.rs"
+  ],
+  "src/fly_wifi.rs": [
+    "src/menubar/fly_wifi.rs"
+  ],
+  "src/fly_zoom.rs": [
+    "src/flyout/zoom.rs"
+  ],
+  "src/flyout.rs": [
+    "src/flyout/mod.rs",
+    "src/flyout/content.rs",
+    "src/flyout/ui.rs",
+    "src/flyout/glass.rs"
+  ],
+  "src/genie.hlsl": [
+    "src/animation/genie.hlsl"
+  ],
+  "src/genie.rs": [
+    "src/animation/genie.rs",
+    "src/animation/genie/actions.rs",
+    "src/animation/genie/bench.rs",
+    "src/animation/genie/cache.rs",
+    "src/animation/genie/capture.rs",
+    "src/animation/genie/geometry.rs",
+    "src/animation/genie/input.rs",
+    "src/animation/genie/overlay.rs",
+    "src/animation/genie/persistence.rs",
+    "src/animation/genie/playback.rs",
+    "src/animation/genie/priming.rs",
+    "src/animation/genie/restore_guard.rs",
+    "src/animation/genie/safety_tests.rs",
+    "src/animation/genie/shape_tests.rs",
+    "src/animation/genie/system.rs",
+    "src/animation/genie/transitions.rs"
+  ],
+  "src/genie_gpu.rs": [
+    "src/animation/genie_gpu.rs",
+    "src/animation/genie_gpu/safety_tests.rs"
+  ],
+  "src/gfx.rs": [
+    "src/rendering/gfx.rs",
+    "src/rendering/gfx/desktop.rs",
+    "src/rendering/gfx/desktop_tests.rs",
+    "src/rendering/gfx/device.rs",
+    "src/rendering/gfx/dib_tests.rs",
+    "src/rendering/gfx/glass.rs",
+    "src/rendering/gfx/icons.rs",
+    "src/rendering/gfx/image.rs",
+    "src/rendering/gfx/image/png_tests.rs",
+    "src/rendering/gfx/lens.rs",
+    "src/rendering/gfx/pixels.rs",
+    "src/rendering/gfx/surface.rs",
+    "src/rendering/gfx/text.rs",
+    "src/rendering/gfx/wallpaper.rs",
+    "src/platform/com.rs"
+  ],
+  "src/hang.rs": [
+    "src/diagnostics/hang.rs"
+  ],
+  "src/i18n.rs": [
+    "src/i18n.rs"
+  ],
+  "src/icon_adjustments.rs": [
+    "src/icons/icon_adjustments.rs"
+  ],
+  "src/launchpad.rs": [
+    "src/launcher/launchpad.rs",
+    "src/launcher/launchpad/paging.rs",
+    "src/launcher/launchpad/paint.rs",
+    "src/launcher/launchpad/tests.rs",
+    "src/launcher/catalog.rs",
+    "src/launcher/search.rs",
+    "src/launcher/mod.rs"
+  ],
+  "src/main.rs": [
+    "src/main.rs",
+    "src/runtime/actions.rs",
+    "src/runtime/desktop.rs",
+    "src/runtime/dispatch.rs",
+    "src/runtime/displays.rs",
+    "src/runtime/events.rs",
+    "src/runtime/hooks.rs",
+    "src/runtime/geometry.rs",
+    "src/runtime/instance.rs",
+    "src/runtime/mod.rs",
+    "src/runtime/monitor_tests.rs",
+    "src/runtime/panels.rs",
+    "src/runtime/pump.rs",
+    "src/runtime/standard_tray.rs",
+    "src/runtime/settings.rs",
+    "src/windowing/fullscreen.rs",
+    "src/windowing/fullscreen/snapshot.rs",
+    "src/windowing/fullscreen/snapshot/alignment.rs",
+    "src/windowing/fullscreen/snapshot/metrics.rs",
+    "src/windowing/fullscreen/snapshot/tests.rs",
+    "src/animation/mod.rs",
+    "src/editor/mod.rs",
+    "src/icons/mod.rs",
+    "src/input/mod.rs",
+    "src/integrations/mod.rs",
+    "src/launcher/mod.rs",
+    "src/platform/com.rs",
+    "src/platform/messages.rs",
+    "src/platform/mod.rs",
+    "src/rendering/mod.rs",
+    "src/settings/mod.rs",
+    "src/windowing/mod.rs"
+  ],
+  "src/menu.rs": [
+    "src/flyout/menu.rs"
+  ],
+  "src/menubar.rs": [
+    "src/menubar/mod.rs",
+    "src/menubar/appbar.rs",
+    "src/menubar/app_menu.rs",
+    "src/menubar/foreground.rs",
+    "src/menubar/glyphs.rs",
+    "src/menubar/paint.rs",
+    "src/menubar/status.rs",
+    "src/menubar/system_actions.rs",
+    "src/platform/window.rs",
+    "src/platform/window_class.rs"
+  ],
+  "src/music.rs": [
+    "src/integrations/music.rs"
+  ],
+  "src/notes.rs": [
+    "src/editor/notes.rs"
+  ],
+  "src/overview.rs": [
+    "src/windowing/overview.rs",
+    "src/windowing/overview/layout.rs",
+    "src/windowing/overview/paint.rs",
+    "src/windowing/overview/tests.rs",
+    "src/platform/capture.rs"
+  ],
+  "src/picker.rs": [
+    "src/windowing/picker.rs",
+    "src/windowing/picker/layout.rs",
+    "src/windowing/picker/paint.rs",
+    "src/windowing/picker/picture.rs",
+    "src/windowing/picker/tests.rs",
+    "src/platform/messages.rs",
+    "src/windowing/preview_worker.rs"
+  ],
+  "src/pins.rs": [
+    "src/pins.rs"
+  ],
+  "src/pins/profiles.rs": [
+    "src/pins/profiles.rs"
+  ],
+  "src/power.rs": [
+    "src/platform/power.rs"
+  ],
+  "src/qq.rs": [
+    "src/integrations/qq.rs"
+  ],
+  "src/quick.rs": [
+    "src/dock/quick/mod.rs",
+    "src/dock/quick/slots.rs",
+    "src/dock/quick/layout.rs",
+    "src/dock/quick/paint.rs",
+    "src/dock/quick/gesture.rs",
+    "src/dock/quick/click_pick.rs",
+    "src/dock/quick/tests.rs"
+  ],
+  "src/quick_editor.rs": [
+    "src/dock/quick/editor.rs"
+  ],
+  "src/settings_matrix.rs": [
+    "src/settings/settings_matrix.rs"
+  ],
+  "src/shell.rs": [
+    "src/windowing/shell.rs",
+    "src/windowing/shell/enumeration.rs",
+    "src/windowing/shell/process.rs",
+    "src/platform/window_class.rs",
+    "src/platform/text.rs"
+  ],
+  "src/snow.rs": [
+    "src/animation/snow.rs",
+    "src/animation/snow/paint.rs",
+    "src/animation/snow/physics.rs"
+  ],
+  "src/spaces.rs": [
+    "src/windowing/spaces.rs"
+  ],
+  "src/spotlight.rs": [
+    "src/launcher/spotlight.rs",
+    "src/launcher/spotlight/calculator.rs",
+    "src/launcher/spotlight/documents.rs",
+    "src/launcher/spotlight/pages.rs",
+    "src/launcher/spotlight/paint.rs",
+    "src/launcher/spotlight/tests.rs",
+    "src/launcher/catalog.rs",
+    "src/launcher/history.rs",
+    "src/launcher/search.rs",
+    "src/launcher/mod.rs"
+  ],
+  "src/stage.rs": [
+    "src/stage/mod.rs",
+    "src/stage/flight.rs",
+    "src/stage/groups.rs",
+    "src/stage/input.rs",
+    "src/stage/layout.rs",
+    "src/stage/paint.rs",
+    "src/stage/preview.rs",
+    "src/stage/preview_tests.rs",
+    "src/stage/sidebar.rs",
+    "src/stage/switching.rs",
+    "src/stage/tests.rs",
+    "src/stage/window.rs",
+    "src/platform/capture.rs",
+    "src/platform/window.rs"
+  ],
+  "src/stage/card.rs": [
+    "src/stage/card.rs"
+  ],
+  "src/stage/card/tests.rs": [
+    "src/stage/card/tests.rs"
+  ],
+  "src/stage/overdrive.rs": [
+    "src/stage/overdrive.rs"
+  ],
+  "src/stage/overdrive/entry.rs": [
+    "src/stage/overdrive/entry.rs"
+  ],
+  "src/stage/overdrive/flow.rs": [
+    "src/stage/overdrive/flow.rs"
+  ],
+  "src/stage/overdrive/flow/endurance.rs": [
+    "src/stage/overdrive/flow/endurance.rs"
+  ],
+  "src/stage/overdrive/flow/zoom.rs": [
+    "src/stage/overdrive/flow/zoom.rs"
+  ],
+  "src/stage_guard.rs": [
+    "src/stage/guard.rs"
+  ],
+  "src/stage_motion.rs": [
+    "src/stage/motion.rs"
+  ],
+  "src/stage_probes.rs": [
+    "src/stage/probes.rs"
+  ],
+  "src/support.rs": [
+    "src/diagnostics/support.rs"
+  ],
+  "src/switcher.rs": [
+    "src/switcher/mod.rs",
+    "src/switcher/hook.rs",
+    "src/switcher/layout.rs",
+    "src/switcher/paint.rs",
+    "src/switcher/tests.rs"
+  ],
+  "src/switcher_probe.rs": [
+    "src/switcher/switcher_probe.rs"
+  ],
+  "src/sysctl.rs": [
+    "src/platform/sysctl.rs"
+  ],
+  "src/taskbar.rs": [
+    "src/windowing/taskbar.rs",
+    "src/windowing/taskbar/recovery.rs"
+  ],
+  "src/tile.rs": [
+    "src/icons/tile.rs"
+  ],
+  "src/tray.rs": [
+    "src/tray/mod.rs",
+    "src/tray/standard.rs"
+  ],
+  "src/update.rs": [
+    "src/update.rs"
+  ],
+  "src/update/package.ps1": [
+    "src/update/package.ps1"
+  ],
+  "src/update/run.ps1": [
+    "src/update/run.ps1"
+  ],
+  "src/update/signed.rs": [
+    "src/update/signed.rs"
+  ],
+  "src/update/test.ps1": [
+    "src/update/test.ps1"
+  ],
+  "src/update/trust.ps1": [
+    "src/update/trust.ps1"
+  ],
+  "src/update/window.ps1": [
+    "src/update/window.ps1"
+  ],
+  "src/wechat.rs": [
+    "src/integrations/wechat.rs"
+  ],
+  "src/widget_cfg.rs": [
+    "src/widgets/widget_cfg.rs"
+  ],
+  "src/widget_data.rs": [
+    "src/widgets/widget_data.rs",
+    "src/widgets/widget_data/artwork.rs",
+    "src/widgets/widget_data/counters.rs",
+    "src/widgets/widget_data/media_wake.rs",
+    "src/widgets/widget_data/note_file.rs",
+    "src/widgets/widget_data/notifications.rs",
+    "src/widgets/widget_data/task_file.rs",
+    "src/widgets/widget_data/tests.rs",
+    "src/widgets/widget_data/weather.rs",
+    "src/widgets/widget_data/weather_cache.rs",
+    "src/platform/com.rs"
+  ],
+  "src/widget_data/likes.rs": [
+    "src/widgets/widget_data/likes.rs"
+  ],
+  "src/widgets.rs": [
+    "src/widgets/mod.rs",
+    "src/widgets/context_menu.rs",
+    "src/widgets/dates.rs",
+    "src/widgets/interaction.rs",
+    "src/widgets/layout.rs",
+    "src/widgets/lighting.rs",
+    "src/widgets/paint.rs",
+    "src/widgets/tests.rs",
+    "src/widgets/window.rs",
+    "src/platform/capture.rs",
+    "src/platform/window.rs"
+  ],
+  "src/winkey.rs": [
+    "src/input/winkey.rs",
+    "src/input/keyboard.rs"
+  ],
+  "src/wireless.rs": [
+    "src/platform/wireless/mod.rs",
+    "src/platform/wireless/providers.rs",
+    "src/dock/batteries.rs"
+  ]
+}

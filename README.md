@@ -1,6 +1,6 @@
-English | **[简体中文](README.zh-CN.md)** · **[便携版直接下载 (V49.8)](https://github.com/Yuniuy/MacDock/releases/download/v49.8/MacDock-V49.8-Windows-x64.zip)**
+English | **[简体中文](README.zh-CN.md)** · **[Download portable ZIP (V1.0.0)](https://github.com/Yuniuy/MacDock/releases/download/v1.0.0/MacDock-V1.0.0-Windows-x64.zip)**
 
-# MacDock · macOS-Style Liquid Glass Dock for Windows 11
+# MacDock 1.0.0 · macOS-Style Liquid Glass Dock for Windows 11
 
 ![Windows 11](https://img.shields.io/badge/Windows-11%20x64-0078D4?logo=windows11&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-Native-CE422B?logo=rust&logoColor=white)
@@ -10,7 +10,7 @@ English | **[简体中文](README.zh-CN.md)** · **[便携版直接下载 (V49.8
 
 Sweep your cursor across the dock and icons rise smoothly in a wave. When it snows, sweep across again to brush accumulated snow off the glass rim.
 
-**[Download Windows 11 x64 Portable · V49.8](https://github.com/Yuniuy/MacDock/releases/download/v49.8/MacDock-V49.8-Windows-x64.zip)** · [Release Notes & SHA-256](https://github.com/Yuniuy/MacDock/releases/tag/v49.8) · [Quick Start (EN)](docs/quick-start.en.txt) · [中文说明](README.zh-CN.md) · [Issues](https://github.com/Yuniuy/MacDock/issues)
+**[Download Windows 11 x64 Portable · V1.0.0](https://github.com/Yuniuy/MacDock/releases/download/v1.0.0/MacDock-V1.0.0-Windows-x64.zip)** · [Release Notes & SHA-256](https://github.com/Yuniuy/MacDock/releases/tag/v1.0.0) · [Quick Start (EN)](docs/quick-start.en.txt) · [中文说明](README.zh-CN.md) · [Issues](https://github.com/Yuniuy/MacDock/issues)
 
 Download the ZIP above, right-click and choose **Extract All**, keep the `fonts` folder alongside the executable, and double-click **`macdock.exe`**. GitHub's green **Code** button downloads source code, not the ready-to-run build. To adjust an individual app's icon size or swap its icon image, double-click **`IconTool.exe`** in the extracted folder.
 
@@ -18,15 +18,21 @@ If MacDock makes your Windows 11 desktop nicer, consider giving it a **⭐ Star*
 
 > On first launch, MacDock hides the Windows taskbar by default. To restore it, open the top-left menu and choose **Quit Dock**. AI usage tracking is off by default. Minimized window snapshots may be cached locally for animations — see [Local Data & Network Access](#local-data--network-access) below.
 
-<p align="center"><img src="docs/cover.png" alt="MacDock — Native Liquid Glass Dock for Windows 11" width="600"></p>
+![MacDock 1.0.0](docs/macdock-1.0.0.png)
+
+[Watch the 71-second tour](https://github.com/Yuniuy/MacDock/releases/download/v1.0.0/MacDock-1.0.0.mp4) · [Release notes](docs/release-v1.0.0.md)
 
 ### Windows 11 Smart App Control
 
-Public **v49.8** ships unsigned copies of `macdock.exe`, `IconTool.exe` and both PowerShell tools. Smart App Control may block launch if it cannot establish trust. A SHA-256 match checks the download, not publisher identity. Keep security protections enabled. If blocked, stop and wait for a verified signed build. Note the message, filename, version and hash. For a threat detection, record the name in Protection History without restoring the file. Redact private paths before reporting.
+Public **v1.0.0** ships unsigned copies of `macdock.exe`, `IconTool.exe` and both PowerShell tools. Smart App Control may block launch if it cannot establish trust. A SHA-256 match checks the download, not publisher identity. Keep security protections enabled. If blocked, stop and wait for a verified signed build. Note the message, filename, version and hash. For a threat detection, record the name in Protection History without restoring the file. Redact private paths before reporting.
 
 [Code signing policy and diagnostics](docs/code-signing.md) · [Microsoft FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
 
-## What's new in V49.8
+## What’s new in 1.0.0
+
+Watch full-screen video on one monitor while using Stage Manager on another. Auto-hide the menu bar or add seconds and music controls. This release also improves Chinese text input and note draft recovery. We’re tracking stutter after repeated previews in [#43](https://github.com/Yuniuy/MacDock/issues/43).
+
+### What's new in V49.8
 
 Enable Quick Switcher under Settings → Desktop. Hold a side button, point and release to switch apps. Press Esc to cancel. Quick Switcher and Stage Manager are mutually exclusive.
 
@@ -38,7 +44,7 @@ Dock on either side, drag apps to pin them, import taskbar pins, adjust bottom s
 
 This patch prevents duplicate restore requests that could leave a maximized window at its smaller size. Thanks to @permanlin for [reporting the Chrome issue](https://github.com/Yuniuy/MacDock/issues/2).
 
-Go to **Settings → General → Check for updates**. Optional automatic checks are off by default. When enabled, MacDock checks GitHub for a stable release about a minute after startup and every six hours. Select **View update** to read the notes, then choose **Download**. After the SHA-256 check, select **Install and restart**.
+Go to **Settings → General → Check for updates**. V49.8 users can upgrade directly. For earlier versions, use the full ZIP. V1.0.0 enables checks for new configurations and preserves saved choices. Toggle Automatically check GitHub for updates in Settings → General. Download and installation each require confirmation. When enabled, MacDock checks GitHub for a stable release about a minute after startup and every six hours. Select **View update** to read the notes, then choose **Download**. After the SHA-256 check, select **Install and restart**.
 
 [Release notes and upgrade instructions](docs/release-v49.7.1.md)
 
@@ -72,7 +78,7 @@ Key changes focused on everyday Windows 11 usability:
 - Polished multi-language UI (automatically follows Windows language for English, Simplified Chinese, and Indonesian), improved everyday app compatibility, and added tray recall for minimized WeChat windows.
 - Improved multi-monitor dock layout, icon caching, and animation rendering.
 
-**V49.8** is this fork's release label (the underlying Rust crate version remains `0.8.4`). This build targets **Windows 11 x64** using Rust, Win32, and Direct3D 11.
+**V1.0.0** is this fork's release label (the underlying Rust crate version remains `0.8.4`). This build targets **Windows 11 x64** using Rust, Win32, and Direct3D 11.
 
 Feedback, bug reports, and contributions are welcome. If you repost or feature this project in a video or article, please link back to [this fork's GitHub repository](https://github.com/Yuniuy/MacDock) so readers can find the matching build.
 

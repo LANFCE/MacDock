@@ -14,9 +14,11 @@ function EndTransfer {
     foreach ($resource in @($stream,$response,$data,$http)) {
         if ($resource) {$resource.Dispose()}
     }
+    $script:stream=$script:response=$script:data=$script:task=$script:http=$null
 }
 function FailTransfer {
     EndTransfer
+    $script:verified=$null
     if (!$window.IsVisible) {$window.Close();return}
     $script:mode='retry'
     SetProgress 0 ''
@@ -66,7 +68,8 @@ function ReadTransfer {
         if ($phase -eq 'headers') {
             $script:response=$result
             if ([int]$response.StatusCode -ne 200 -or $response.RequestMessage.RequestUri.Scheme -ne 'https' -or
-                $response.Content.Headers.ContentLength -gt $limit) {throw 'Invalid HTTPS response'}
+                ($mode -eq 'check' -and $response.RequestMessage.RequestUri.AbsoluteUri -cne 'https://api.github.com/repos/Yuniuy/MacDock/releases/latest') -or
+            $response.Content.Headers.ContentLength -gt $limit) {throw 'Invalid HTTPS response'}
             $script:stream=$response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
             $script:phase='body'
         } elseif ($result -eq 0) {
@@ -83,6 +86,26 @@ function ReadTransfer {
         $script:task=$stream.ReadAsync($buffer,0,$buffer.Length)
     }
 }
+function StartCheckedApp($root,$digests,[bool]$rollback) {
+    WithCheckedBundle $root $digests {
+        $exe=[IO.Path]::Combine($root,'macdock.exe')
+        if ($script:RequirePublisher) {
+            if ($rollback) {AssertPublisher $exe} else {AssertBundle $root}
+        }
+        $start=[Diagnostics.ProcessStartInfo]::new($exe)
+        $start.UseShellExecute=$false
+        $start.WorkingDirectory=$root
+        $app=[Diagnostics.Process]::Start($start)
+        if (!$app) {throw 'Startup failed'}
+        try {if ($app.WaitForExit(3000)) {throw 'Startup failed'}}
+        finally {$app.Dispose()}
+    }
+}
+# 还原不完整时禁止启动，其他错误允许尝试一次旧版。只有成功才返回空值。
+function RecoveryFailure($reason,[scriptblock]$restart) {
+    if ($reason -eq 'RESTORE') {return $reason}
+    try {[void](& $restart)} catch {return $_.Exception.Message}
+}
 function Install {
     $exe=$env:MD_EXE
     $root=[IO.Path]::GetDirectoryName($exe)
@@ -91,8 +114,10 @@ function Install {
     $stage=[IO.Path]::Combine($root,'.macdock-'+[guid]::NewGuid().ToString('N'))
     $keep=$false
     try {
-        $files=StageZip $verified $pkg $stage
+        $digests=@{}
+        $files=StageZip $verified $pkg $stage $digests
         if ($script:RequirePublisher) { AssertBundle $stage }
+        $previous=CurrentBundle $root $files
         $script:mode='install'
         $ui.Go.IsEnabled=$false
         $ui.Later.IsEnabled=$false
@@ -101,21 +126,16 @@ function Install {
         [Console]::WriteLine('MD_READY')
         [Console]::Out.Flush()
         if (!$parent.WaitForExit(20000)) {throw 'MacDock did not exit'}
+        # 主进程已按计划退出。恢复对话框的嵌套消息循环不能再触发父进程监视器。
+        $watch.Stop()
         try {
-            ReplaceFiles $root $stage $files {
-                if ($script:RequirePublisher) { AssertBundle $root }
-                $start=[Diagnostics.ProcessStartInfo]::new($exe)
-                $start.UseShellExecute=$false
-                $start.WorkingDirectory=$root
-                $app=[Diagnostics.Process]::Start($start)
-                if (!$app -or $app.WaitForExit(3000)) {throw 'Startup failed'}
-            }
+            ReplaceFiles $root $stage $files {StartCheckedApp $root $digests $false}
         } catch {
-            $keep=$_.Exception.Message -eq 'RESTORE'
-            if (!$keep) {
-                try {[void][Diagnostics.Process]::Start($exe)} catch {}
-            }
-            $info=if ($keep) { (L 'Recovery files: ' '请保留此恢复目录：')+$stage } else { L 'Installation failed. Previous files restored.' '安装未完成，已恢复原文件。' }
+            $reason=RecoveryFailure $_.Exception.Message {StartCheckedApp $root $previous $true}
+            $keep=$null -ne $reason
+            $info=if ($keep) {
+                (L 'Recovery could not be confirmed. Keep this folder.' '无法确认恢复成功，请保留以下目录。')+[Environment]::NewLine+$stage+[Environment]::NewLine+$reason
+            } else {L 'Installation failed. The previous version restarted.' '安装未完成，已重新启动原版本。'}
             [void][Windows.MessageBox]::Show($info,'MacDock')
         }
         $window.Close()

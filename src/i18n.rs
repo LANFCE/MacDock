@@ -11,7 +11,8 @@ pub enum Lang {
 }
 
 /// Configuration values and the language names shown in Settings.
-pub const LANGUAGES: &[(&str, &str)] = &[("auto", "Auto"), ("en", "English"), ("id", "Indonesia"), ("zh-CN", "简体中文")];
+pub const LANGUAGES: &[(&str, &str)] =
+    &[("auto", "Auto"), ("en", "English"), ("id", "Indonesia"), ("zh-CN", "简体中文")];
 
 static LANG: AtomicU8 = AtomicU8::new(0);
 
@@ -48,7 +49,6 @@ pub fn lang() -> Lang {
 
 /// `s` in the interface language.
 pub fn t(s: &str) -> &str {
-
     match lang() {
         Lang::En => s,
         Lang::Id => id(s).unwrap_or(s),
@@ -90,7 +90,8 @@ fn id(s: &str) -> Option<&'static str> {
         "Windows key" => "Tombol Windows",
         "Start menu" => "Menu Mulai",
         "Dock shortcuts" => "Pintasan Dock",
-        "Choose what appears on the right" => "Pilih tombol di sisi kanan",
+        "Music, shortcuts and window actions" => "Musik, pintasan, dan tindakan jendela",
+        "Show left-side music controls" => "Tampilkan kontrol musik kiri",
         "Show desktop" => "Tampilkan desktop",
         "Take screenshot" => "Ambil tangkapan layar",
         "Lock computer" => "Kunci komputer",
@@ -320,6 +321,10 @@ fn id(s: &str) -> Option<&'static str> {
         "Preview windows on hover" => "Pratinjau jendela saat disorot",
         "Dock items" => "Item Dock",
         "Animate minimize and restore" => "Animasi perkecil dan pulihkan",
+        "Confirm closing windows and quitting apps" => "Konfirmasi sebelum menutup jendela atau aplikasi",
+        "Reveal Dock at the edge in full screen" => "Tampilkan Dock di tepi saat layar penuh",
+        "Automatically hide the menu bar" => "Sembunyikan bilah menu otomatis",
+        "Show seconds" => "Tampilkan detik",
         "Keep menu bar over non-exclusive full screen" => "Tampilkan bilah menu saat layar penuh non-eksklusif",
         "Background apps button" => "Tombol aplikasi latar",
         "Status area" => "Area status",
@@ -329,6 +334,7 @@ fn id(s: &str) -> Option<&'static str> {
         "Window groups" => "Grup jendela",
         "Stage Manager" => "Stage Manager",
         "Show recent apps on the left" => "Tampilkan aplikasi terbaru di kiri",
+        "Use icons and titles instead of live previews" => "Tampilkan ikon dan judul saja tanpa pratinjau langsung",
         "Window switching" => "Peralihan jendela",
         "Notification Center" => "Pusat Pemberitahuan",
         "Widgets" => "Widget",
@@ -379,6 +385,8 @@ fn id(s: &str) -> Option<&'static str> {
         "Menu Bar" => "Bilah Menu",
         "Desktop" => "Desktop",
         "Glass" => "Kaca",
+        "New Year's Day" => "Tahun Baru",
+        "New Year tomorrow" => "Besok Tahun Baru",
         "Christmas" => "Natal",
         "Genie effect when minimizing" => "Efek Genie saat minimize",
         "Minimize duration" => "Durasi minimize",
@@ -406,6 +414,7 @@ fn id(s: &str) -> Option<&'static str> {
         "Orange" => "Oranye",
         "Green" => "Hijau",
         "Custom…" => "Pilih…",
+        "System diagnostics" => "Diagnostik sistem",
         "General" => "Umum",
         "Restart Dock to apply the menu bar, widgets and Alt+Tab changes." => "Restart Dock untuk menerapkan perubahan menu bar, widget dan Alt+Tab.",
         "Changes apply right away and are saved to config.json." => "Perubahan langsung berlaku dan tersimpan di config.json.",
@@ -611,6 +620,10 @@ fn zh(s: &str) -> Option<&'static str> {
         "Preview windows on hover" => "悬停预览应用窗口",
         "Dock items" => "程序坞项目",
         "Animate minimize and restore" => "最小化与恢复窗口动画",
+        "Confirm closing windows and quitting apps" => "关闭窗口或退出应用前确认",
+        "Reveal Dock at the edge in full screen" => "全屏时移到屏幕边缘唤出程序坞",
+        "Automatically hide the menu bar" => "自动隐藏菜单栏",
+        "Show seconds" => "时钟显示秒",
         "Keep menu bar over non-exclusive full screen" => "非独占全屏时保留菜单栏",
         "Background apps button" => "后台应用入口",
         "Status area" => "状态区域",
@@ -620,6 +633,7 @@ fn zh(s: &str) -> Option<&'static str> {
         "Window groups" => "窗口分组",
         "Stage Manager" => "台前调度",
         "Show recent apps on the left" => "在左侧显示最近使用的应用",
+        "Use icons and titles instead of live previews" => "兼容模式（仅显示图标和标题）",
         "Window switching" => "窗口切换",
         "Notification Center" => "通知中心",
         "Dock behavior, apps and motion" => "显示方式、应用与动画",
@@ -704,6 +718,9 @@ fn zh(s: &str) -> Option<&'static str> {
         "Orange" => "橙色",
         "Green" => "绿色",
         "Custom…" => "自定义…",
+        "System diagnostics" => "环境诊断",
+        "Restore MacDock startup for this copy? This replaces the previous startup command and enables it in Windows." => "要为当前版本恢复开机启动吗？这会替换原有启动命令，并在 Windows 中启用此启动项。",
+        "Windows could not update this startup entry. Check Startup apps or your organization policy." => "Windows 无法更新此启动项，请检查启动应用或组织策略。",
         "General" => "通用",
         "Restart Dock to apply the menu bar, widgets and Alt+Tab changes." => "重启程序坞以应用标有“需重启”的更改。",
         "Changes apply right away and are saved to config.json." => "更改立即生效，并保存到 config.json。",
@@ -875,7 +892,8 @@ fn zh(s: &str) -> Option<&'static str> {
         "All pins already exist or are unavailable." => "所有项目已固定或目标不可用，原布局已保留。",
         "New pins added:" => "新增固定应用数",
         "Dock shortcuts" => "程序坞快捷项",
-        "Choose what appears on the right" => "选择程序坞右侧显示的按钮",
+        "Music, shortcuts and window actions" => "音乐控制、快捷按钮与窗口操作",
+        "Show left-side music controls" => "显示左侧音乐控制器",
         "Show desktop" => "显示桌面",
         "Take screenshot" => "截取屏幕",
         "Lock computer" => "锁定电脑",
@@ -1017,6 +1035,8 @@ fn zh(s: &str) -> Option<&'static str> {
         "Vivid" => "鲜明",
         "Calendar" => "日历",
         "Countdown" => "倒计时",
+        "New Year's Day" => "元旦",
+        "New Year tomorrow" => "明天是元旦",
         "Christmas" => "圣诞节",
         "Set a date in Edit Widgets" => "请在“编辑小组件”中设置日期",
         "day to go" => "天后",
@@ -1098,10 +1118,20 @@ mod tests {
     #[test]
     fn window_and_fullscreen_strings_are_translated() {
         for s in [
-            "Show an app's windows on hover", "Windows on hover", "Previews", "Fan", "A dot for each window",
-            "Click cycles through an app's windows", "Show dock over full-screen apps", "Menu bar over full-screen apps",
-            "Alt+Space opens Spotlight", "Alt+` switches between an app's windows",
-            "Show All Windows", "Minimize All", "Close All Windows", "Close all {n} windows of {app}?",
+            "Show an app's windows on hover",
+            "Windows on hover",
+            "Previews",
+            "Fan",
+            "A dot for each window",
+            "Click cycles through an app's windows",
+            "Show dock over full-screen apps",
+            "Menu bar over full-screen apps",
+            "Alt+Space opens Spotlight",
+            "Alt+` switches between an app's windows",
+            "Show All Windows",
+            "Minimize All",
+            "Close All Windows",
+            "Close all {n} windows of {app}?",
         ] {
             assert!(id(s).is_some(), "no Indonesian for {s:?}");
             assert!(zh(s).is_some(), "no Simplified Chinese for {s:?}");
@@ -1116,13 +1146,13 @@ mod tests {
         assert_eq!(fill("Hide {}", "Chrome"), "Sembunyikan Chrome");
         set("zh-CN");
         assert_eq!(t("Copy"), "复制");
-        assert_eq!(t("Close Current Window…"),"关闭当前窗口…");
-        assert_eq!(fill("Close the window “{}”?","A"),"关闭窗口“A”？");
+        assert_eq!(t("Close Current Window…"), "关闭当前窗口…");
+        assert_eq!(fill("Close the window “{}”?", "A"), "关闭窗口“A”？");
         assert_eq!(fill("Quit {}", "Chrome"), "退出 Chrome");
         set("en");
         assert_eq!(t("Copy"), "Copy");
-        assert_eq!(t("Close Current Window…"),"Close Current Window…");
-        assert_eq!(fill("Close the window “{}”?","A"),"Close the window “A”?");
+        assert_eq!(t("Close Current Window…"), "Close Current Window…");
+        assert_eq!(fill("Close the window “{}”?", "A"), "Close the window “A”?");
         assert_eq!(fill("Quit {}", "Chrome"), "Quit Chrome");
     }
 }
@@ -1130,23 +1160,43 @@ mod tests {
 /// The time as Windows is set to show it (Region > short time): 12- or 24-hour, a leading zero or not, and the
 /// AM/PM marker before or after (#21: the clock was always 24-hour). Read each time, so a change applies at once.
 pub fn hm(hour: u16, minute: u16) -> String {
+    clock_time(hour, minute, None)
+}
+pub fn clock_time(hour: u16, minute: u16, second: Option<u16>) -> String {
     fn locale(kind: u32) -> String {
         let mut buf = [0u16; 80];
-        let n = unsafe { windows::Win32::Globalization::GetLocaleInfoEx(windows::core::PCWSTR::null(), kind, Some(&mut buf)) };
+        let n = unsafe {
+            windows::Win32::Globalization::GetLocaleInfoEx(windows::core::PCWSTR::null(), kind, Some(&mut buf))
+        };
         String::from_utf16_lossy(&buf[..(n.max(1) as usize - 1).min(buf.len())])
     }
     const LOCALE_SSHORTTIME: u32 = 0x79;
     const LOCALE_S1159: u32 = 0x28;
     const LOCALE_S2359: u32 = 0x29;
-    format_hm(&locale(LOCALE_SSHORTTIME), hour, minute, || locale(if hour < 12 { LOCALE_S1159 } else { LOCALE_S2359 }))
+    format_clock(&locale(LOCALE_SSHORTTIME), hour, minute, second, || {
+        locale(if hour < 12 { LOCALE_S1159 } else { LOCALE_S2359 })
+    })
 }
 
 /// `hm` for a given short-time pattern ("h:mm tt", "HH:mm", "tt h:mm"...); `mark` gives the AM/PM text.
+#[cfg(test)]
 fn format_hm(pattern: &str, hour: u16, minute: u16, mark: impl FnOnce() -> String) -> String {
+    format_clock(pattern, hour, minute, None, mark)
+}
+#[test]
+fn seconds_keep_locale_markers() {
+    for (p, expected) in [("h:mm tt", "3:04:07 PM"), ("tt h:mm", "PM3:04:07"), ("HH:mm", "15:04:07")] {
+        assert_eq!(format_clock(p, 15, 4, Some(7), || "PM".into()), expected);
+    }
+}
+fn format_clock(pattern: &str, hour: u16, minute: u16, second: Option<u16>, mark: impl FnOnce() -> String) -> String {
     let twelve = pattern.contains('h') && !pattern.contains('H');
     let pad = pattern.contains(if twelve { "hh" } else { "HH" }) || pattern.is_empty();
     let h = if twelve { (hour + 11) % 12 + 1 } else { hour };
-    let t = if pad { format!("{h:02}:{minute:02}") } else { format!("{h}:{minute:02}") };
+    let mut t = if pad { format!("{h:02}:{minute:02}") } else { format!("{h}:{minute:02}") };
+    if let Some(s) = second {
+        t.push_str(&format!(":{s:02}"));
+    }
     if !twelve {
         return t;
     }
