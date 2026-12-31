@@ -62,6 +62,16 @@ GROUPS = {
     "settings-layout": ("stage_preview_switch_fits_with_the_widget_editor",),
     "overview": ("preview_hosts_live", "picker_repeated_hosts_live"),
     "stage-input": ("capture_ownership_live",),
+    "stage-handoff": (
+        "visible_target_handoff_live",
+        "external_foreground_redirect_live",
+        "maximize_while_incoming_live",
+        "peek_reentered_from_dock_live",
+        "join_during_switch_live",
+        "close_during_handoff_live",
+        "redirect_during_async_restore_live",
+        "wallpaper_during_priming_live",
+    ),
     "stage": (
         "stage_live",
         "native_entry",

@@ -268,8 +268,11 @@ impl Flight {
             Some(f) => f,
             None => Self::host(s)?,
         };
+        if back && !group.first().is_some_and(|e| e.id.parked()) {
+            return None;
+        }
         let mut next = Vec::with_capacity(group.len().min(6));
-        for e in group.iter().take(6).rev() {
+        for e in group.iter().take(6).rev().filter(|e| !back || e.id.parked()) {
             let a = local(e.bounds, s);
             let x = if a.left + a.right <= width(s) { -width(a) } else { width(s) };
             let b = rect(x, a.top, width(a), height(a));
@@ -329,7 +332,7 @@ impl Flight {
                 tracks.push(t);
             }
         }
-        for e in incoming.iter().skip(1).take(5).rev().filter(|e| e.id.marked()) {
+        for e in incoming.iter().skip(1).take(5).rev().filter(|e| e.id.parked()) {
             if let Some(mut t) = Track::new(host, e, fit(from.bounds, e.bounds), local(e.bounds, s)) {
                 t.origin.alpha = Axis::at(0.);
                 t.last.set(t.origin);
@@ -516,7 +519,7 @@ impl Flight {
 
 impl Rail {
     pub(super) fn motion_tick(&mut self) {
-        if let Some((id, _)) = self.intent {
+        if let Some((id, focus)) = self.intent {
             if !id.valid() {
                 self.target_gone();
                 return;
@@ -524,6 +527,17 @@ impl Rail {
             if !self.groups.first().is_some_and(|g| g[0].id == id) {
                 self.intent = None;
                 self.flight = None;
+                return;
+            }
+            if !unsafe { IsIconic(id.0).as_bool() } {
+                if self
+                    .follow
+                    .is_some_and(|other| other != id && other.valid() && unsafe { GetForegroundWindow() } == other.0)
+                {
+                    self.follow();
+                    return;
+                }
+                self.accept_visible(focus && self.focus.current());
                 return;
             }
         }
@@ -585,7 +599,7 @@ impl Rail {
                 // Allow the final geometry to reach the compositor first.
                 f.arrived = true;
                 if let Some((id, _)) = self.intent {
-                    if id.marked() && unsafe { IsIconic(id.0).as_bool() } {
+                    if id.parked() {
                         if let Some(track) = f.tracks.iter().find(|v| v.id == id) {
                             f.handoff = unsafe { Handoff::begin(f.host, track.dest) };
                         }
@@ -596,10 +610,7 @@ impl Rail {
             if let Some(read) = f.handoff.take() {
                 match read.pixels.try_recv() {
                     Ok(pixels)
-                        if read.start.elapsed().as_millis() <= 64
-                            && self
-                                .intent
-                                .is_some_and(|(id, _)| id.marked() && unsafe { IsIconic(id.0).as_bool() }) =>
+                        if read.start.elapsed().as_millis() <= 64 && self.intent.is_some_and(|(id, _)| id.parked()) =>
                     {
                         f.still = unsafe { Still::present(f.host, pixels) };
                     }

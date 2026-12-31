@@ -16,6 +16,10 @@ impl Id {
     pub(super) fn marked(self) -> bool {
         self.valid() && unsafe { GetPropW(self.0, MARK).0 as usize == self.1 as usize }
     }
+    /// 标记只代表已投递停放请求。预览接管前还必须确认窗口确实已最小化。
+    pub(super) fn parked(self) -> bool {
+        self.marked() && unsafe { IsIconic(self.0).as_bool() }
+    }
     pub(super) fn park(self) {
         self.park_after(false);
     }

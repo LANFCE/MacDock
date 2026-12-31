@@ -110,7 +110,7 @@ impl Rail {
         self.follow = None;
         self.intent = None;
         let id = self.groups[0][0].id;
-        if let Some(f) = self.flight.as_mut().filter(|_| id.marked()) {
+        if let Some(f) = self.flight.as_mut().filter(|_| id.parked()) {
             self.intent = Some((id, focus));
             f.start = Instant::now();
             self.peek = None;
@@ -155,7 +155,7 @@ impl Rail {
                 let return_focus = focus && (fg.is_invalid() || crate::is_desktop(fg));
                 // A closed destination invalidates only its own track. Follow the
                 // departing group back from its submitted pose on the same host.
-                if let Some(f) = flight.as_mut() {
+                if let Some(f) = flight.as_mut().filter(|_| id.parked()) {
                     if let Some(origin) = f.find(id).map(|t| t.last.get()) {
                         if f.redirect(self.screen, origin, self.return_slot(), &[], &self.groups[0]) {
                             self.flight = flight;
@@ -289,6 +289,12 @@ impl Rail {
         }
         let mut last = self.flight.take();
         let retarget_peer = self.intent.take().is_some() && !changed && id.marked();
+        // 创建轨迹会立刻显示首帧。真实窗口已经恢复时，不能先创建再丢弃。
+        if !id.parked() {
+            drop(last);
+            self.launch_as(Some(request.unwrap_or_else(shell::FocusRequest::claim)));
+            return true;
+        }
         if !changed && self.peek.is_some() && last.is_some() {
             // A Dock click can reverse a desktop sweep just like a second tap.
             self.flight = Flight::sweep(self.screen, &self.groups[0], true, last);
@@ -339,21 +345,27 @@ impl Rail {
         self.intent = None;
         self.update_entries(apps);
         if select(&mut self.groups, id, false) {
-            let slot = self.return_slot();
-            if !self.flight.as_mut().is_some_and(|f| crate::flyout::motion() && f.yield_to(&self.groups[0], slot)) {
-                self.flight = None;
-            }
-            self.apply(false);
-            self.hot = None;
-            if self.open {
-                self.paint();
-            }
-            self.sync_sidebar();
+            self.accept_visible(false);
         } else {
             self.flight = None;
             if self.open {
                 self.paint();
             }
         }
+    }
+
+    /// 真实窗口先于切换动画出现。保留其余出场轨迹，立即撤掉目标的副本。
+    pub(super) fn accept_visible(&mut self, focus: bool) {
+        self.intent = None;
+        let slot = self.return_slot();
+        if !self.flight.as_mut().is_some_and(|f| crate::flyout::motion() && f.yield_to(&self.groups[0], slot)) {
+            self.flight = None;
+        }
+        self.apply(focus);
+        self.hot = None;
+        if self.open {
+            self.paint();
+        }
+        self.sync_sidebar();
     }
 }

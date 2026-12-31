@@ -1205,6 +1205,41 @@ fn minimize_notice_order_live() {
 
 #[test]
 #[ignore = "synthetic foreground notifications and real Win32 fixture windows only"]
+fn visible_target_handoff_live() {
+    unsafe {
+        let (mut rail, list) = windows();
+        pump(&mut rail);
+        let (b, c) = (list[1].id, list[2].id);
+        assert!(b.marked() && IsIconic(b.0).as_bool());
+        // 应用自行还原时，停放标记比窗口的真实状态晚一步更新。
+        let _ = ShowWindow(b.0, SW_SHOWNOACTIVATE);
+        assert!(b.marked() && !IsIconic(b.0).as_bool());
+        assert!(rail.request_as(b, false, None, None, Some(rect(360, 850, 48, 48))));
+        assert!(rail.flight.is_none() && rail.pending().is_none(), "visible window got a second landing");
+        pump(&mut rail);
+        assert!(!b.marked() && !IsIconic(b.0).as_bool());
+        // 真正停放的窗口仍从图标飞入。飞行中目标自行还原则交回真实窗口。
+        assert!(rail.request_as(c, false, None, None, Some(rect(412, 850, 48, 48))));
+        assert_eq!(rail.pending(), Some(c));
+        rail.intent = Some((c, false));
+        rail.motion_tick();
+        pump(&mut rail);
+        assert!(rail.flight.as_ref().unwrap().find(c).is_some());
+        let calls = shell::FOCUS_CALLS.load(Ordering::Relaxed);
+        let _ = ShowWindow(c.0, SW_SHOWNOACTIVATE);
+        rail.motion_tick();
+        assert!(rail.pending().is_none());
+        assert!(rail.flight.as_ref().is_none_or(|f| f.find(c).is_none()));
+        pump(&mut rail);
+        assert!(b.marked() && IsIconic(b.0).as_bool());
+        assert!(!c.marked() && !IsIconic(c.0).as_bool());
+        assert_eq!(calls, shell::FOCUS_CALLS.load(Ordering::Relaxed));
+        close(rail, &list);
+    }
+}
+
+#[test]
+#[ignore = "synthetic foreground notifications and real Win32 fixture windows only"]
 fn external_foreground_redirect_live() {
     unsafe {
         let (mut rail, list) = windows();
