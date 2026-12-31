@@ -23,6 +23,13 @@
 ### 5. 通知中心面板（当前代码内置示例数据渲染，含单条 `×` 与「清除全部」）
 ![通知中心示例预览](./notification-center-demo.png)
 
+### 6. 顶栏输入法胶囊 + `IME-Indicator` 光标圆点双联动（中 / 英实拍）
+![中文输入状态联动：顶栏红点 + 光标下红点](./ime-zh-combo.jpg)
+![英文输入状态联动：顶栏蓝点 + 光标下蓝点](./ime-en-combo.jpg)
+
+### 7. `Nilesoft Shell` macOS 深色磨砂圆角 + 苹果蓝高亮右键菜单
+![Nilesoft Shell macOS 磨砂右键菜单](./nilesoft-menu.jpg)
+
 ## 全部 7 个代码提交汇总
 
 | 提交 | 修改说明 | 主要文件 |
