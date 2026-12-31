@@ -59,6 +59,8 @@ pub(super) fn run(app: &mut App, overview_key: bool, notices_key: bool) {
         let mut msg = MSG::default();
         let dispatch_app = |msg: &MSG, app: &mut App| {
             if msg.hwnd == app.dock.hwnd && desktop::settled(msg) {
+                // 复用全屏扫描的合并机制和动画延迟上限。
+                geometry::request();
                 app.desktop_pending = true;
             }
             dispatch(msg, &app.dock.cfg, overview_key, notices_key);

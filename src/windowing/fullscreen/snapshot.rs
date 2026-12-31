@@ -70,8 +70,9 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(crate) fn desktop_raised(&self) -> bool {
-        self.desktop
+    /// 部分 Windows 11 版本会最小化应用但不置顶 WorkerW。仅供前台确实为桌面时恢复自有图层。
+    pub(crate) fn desktop_exposed(&self) -> bool {
+        self.desktop || (!self.screens.is_empty() && self.screens.iter().all(|s| !s.resolved))
     }
     pub fn owners(&self) -> impl Iterator<Item = Owner> + '_ {
         self.screens.iter().filter_map(|s| s.owner)

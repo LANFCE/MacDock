@@ -25,6 +25,18 @@ fn screen(n: i32) -> Screen {
         ..Default::default()
     }
 }
+#[test]
+fn desktop_layer_repair_does_not_depend_on_a_topmost_workerw() {
+    let mut snap = Snapshot { screens: vec![screen(1), screen(2)], ..Default::default() };
+    assert!(snap.desktop_exposed());
+    assert!(!snap.desktop);
+    assert!(!Snapshot::default().desktop_exposed());
+    snap.screens[1].resolved = true;
+    assert!(!snap.desktop_exposed(), "ordinary wallpaper clicks must not cover apps on the other monitor");
+    snap.desktop = true;
+    assert!(snap.desktop_exposed());
+}
+
 fn window(n: usize) -> HWND {
     HWND(n as _)
 }

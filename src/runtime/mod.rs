@@ -56,7 +56,7 @@ struct App {
     /// menu bar, widgets, Alt+Tab, Claude login as this process started them (changing them needs a restart)
     started: [bool; 4],
     desktop_pending: bool,
-    desktop_lifted: bool,
+    desktop_exposed: bool,
 }
 
 mod actions;
@@ -265,7 +265,7 @@ Copy macdock.exe to a normal folder (for example %LOCALAPPDATA%\\Programs\\MacDo
         bar_away: false,
         explorer_pid: taskbar::explorer_pid(),
         desktop_pending: false,
-        desktop_lifted: false,
+        desktop_exposed: false,
         started,
     };
     app.apply_genie_timing();

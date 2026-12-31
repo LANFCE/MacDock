@@ -13,7 +13,7 @@ impl App {
         if desktop && shell::exclusive_fullscreen() {
             return;
         }
-        let up = desktop && (requested || desktop_raised());
+        let up = desktop && (requested || self.desktop_exposed || desktop_raised());
         if !desktop && !requested {
             SHOW_DESKTOP.set(None);
         }
@@ -54,8 +54,8 @@ impl App {
             return;
         };
         // 前台已经是桌面时，三指下滑可能只有几何通知。复用全屏扫描，不再加钩子。
-        if snapshot.desktop_raised() != self.desktop_lifted {
-            self.desktop_lifted = snapshot.desktop_raised();
+        if snapshot.desktop_exposed() != self.desktop_exposed {
+            self.desktop_exposed = snapshot.desktop_exposed();
             if is_desktop(fg) {
                 self.desktop_pending = true;
             }

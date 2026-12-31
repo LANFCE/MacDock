@@ -78,8 +78,13 @@ pub(crate) fn changed(h: HWND) {
     if unsafe { GetAncestor(h, GA_ROOT) } != h {
         return;
     }
+    request();
+}
+
+pub(super) fn request() {
+    let host = HOST.get();
     let mut gate = GATE.get();
-    if !gate.mark(Instant::now()) {
+    if host.is_invalid() || !gate.mark(Instant::now()) {
         return;
     }
     // SAFETY: 仅 UI 线程在主 Dock 的 HWND 上持有此计时器，退出前解除。
