@@ -5,9 +5,9 @@
 | 区域 | 首先查看 | 主要接口和状态 | 边界 |
 |---|---|---|---|
 | [runtime](../src/runtime/) | `mod.rs`、`pump.rs`、`geometry.rs`、`dispatch.rs`、`displays.rs` | `run`、`App`、`Ev` 和 UI 事件队列。持有 Dock 集合、窗口、服务与显示协调 | 仅此处协调跨区域动作。不要在窗口回调中借用整个 App |
-| [dock](../src/dock/) | `events.rs`、`frame.rs`、`layout.rs`、`paint.rs`、`reservation.rs`、`batteries.rs`、`controls.rs` 与 `controls/{layout,paint}.rs` | 每屏 `Dock` 持有布局、悬停、固定项视图、图标样本、控制条、电池磁贴渲染与 AppBar，事件通过 `DockEv`，动作通过 `Act` | 应用枚举归 Shell，实际切换与确认走窗口和动画接口 |
+| [dock](../src/dock/) | `events.rs`、`frame.rs`、`layout.rs`、`paint.rs`、`reservation.rs`、`recycle.rs`、`attention.rs`、`batteries.rs`、`controls.rs` 与 `controls/{layout,paint}.rs` | 每屏 `Dock` 持有布局、悬停、固定项视图、图标样本、控制条、电池磁贴渲染与 AppBar，事件通过 `DockEv`，动作通过 `Act` | 应用枚举归 Shell，实际切换与确认走窗口和动画接口 |
 | [dock/quick](../src/dock/quick/) | `mod.rs`、`slots.rs`、`layout.rs`、`paint.rs`、`gesture.rs`、`click_pick.rs`、`editor.rs`、`tests.rs` | 快捷轮盘的触发、手势、槽位、几何布局、绘制和编辑临时值（`Prefs` 已迁至 `config::quick` 并兼容重导出） | 台前调度和轮盘入口互斥，配置写回按最新快照合并 |
-| [windowing](../src/windowing/) | `shell.rs`、`shell/enumeration.rs`、`preview_worker.rs`、`fullscreen.rs`、`fullscreen/snapshot.rs`、`taskbar.rs`、`fan.rs`、`picker.rs`、`overview.rs` 与 `overview/{layout,paint}.rs` | 窗口身份、焦点令牌、全屏覆盖判定、Explorer 恢复标志、预览线程与窗口总览 | 不维护第二份 Dock 项。异步命令核对 HWND 与 PID |
+| [windowing](../src/windowing/) | `shell.rs`、`shell/enumeration.rs`、`shell/recycle.rs`、`preview_worker.rs`、`fullscreen.rs`、`fullscreen/snapshot.rs`、`taskbar.rs`、`fan.rs`、`picker.rs`、`overview.rs` 与 `overview/{layout,paint}.rs` | 窗口身份、焦点令牌、全屏覆盖判定、Explorer 恢复标志、预览线程与窗口总览 | 不维护第二份 Dock 项。异步命令核对 HWND 与 PID |
 | [stage](../src/stage/) | `groups.rs`、`switching.rs`、`preview.rs`、`flight.rs`、`sidebar.rs` | 持有窗口组、停放、卡片、DWM 预览与恢复状态 | 当前布局和最后提交的命中几何须分清。只由此区决定停放与恢复 |
 | [animation](../src/animation/) | `genie.rs` 与 `genie/`、`genie_gpu.rs`、`desktop_slide.rs`、`snow.rs` 与 `snow/{paint,physics}.rs` | `Genie` 的单一状态机管理播放、反向、抓取、快照和真实动作；降雪物理与绘制分离，`snow::active` 供配置/绘制判断 | 设备绘制不决定焦点。失败路径继续兑现合法的原窗口动作 |
 | [rendering](../src/rendering/) | `gfx.rs`、`backdrop.rs` 及其子目录 | `Surface`、图像编解码、材质、文字、WGC 采集和映射 | 不直接读取面板状态。拥有 GDI 对象和 GPU 映射的一方负责释放 |
@@ -30,6 +30,9 @@
 | [i18n](../src/i18n.rs) | `i18n.rs` | 语言选择和文案映射 | 仅提供翻译，不实现界面行为 |
 
 ## 常见跨区域改动
+
+- 回收站入口由 `dock/recycle.rs` 的 `TrashClick` 合并重复点击，`windowing/shell/recycle.rs` 在独立线程查找已有窗口，只返回窗口身份。UI 线程复核目标、时效和前台是否改变，经现有 Dock 动作分发最小化与还原。
+- 未读提醒由 `flyout/badges.rs` 提供系统通知来源，`dock/attention.rs` 做图标匹配。多屏共用通知已读时间。不能把失败或忙碌当成空通知列表。
 
 - DPI 或热插拔由 `platform/display` 提供监视器信息，`runtime/displays` 做增删，`dock/reservation` 重建本屏资源，`stage` 重算卡片。旧 AppBar 和旧预览不能被遗留。
 - 新设置从字段和默认值开始，依次覆盖反序列化、设置键、运行时应用、界面同步、重启回读和回滚。只修改 UI 开关不足以完成一项设置。

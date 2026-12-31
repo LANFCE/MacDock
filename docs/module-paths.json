@@ -80,6 +80,7 @@
     "src/dock/pointer.rs",
     "src/dock/preferences.rs",
     "src/dock/profile.rs",
+    "src/dock/recycle.rs",
     "src/dock/reservation.rs",
     "src/dock/shell_tiles.rs",
     "src/dock/visibility.rs",
@@ -311,6 +312,7 @@
     "src/windowing/shell.rs",
     "src/windowing/shell/enumeration.rs",
     "src/windowing/shell/process.rs",
+    "src/windowing/shell/recycle.rs",
     "src/platform/window_class.rs",
     "src/platform/text.rs"
   ],
