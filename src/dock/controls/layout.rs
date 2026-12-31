@@ -200,6 +200,19 @@ impl Layout {
             && (self.left..=self.free - 8.).contains(&x)
     }
 
+    /// 显示时保留两翼和通往主托板的短间隙。按钮禁用、播放器未连接
+    /// 或刚从下沿滑出时也能停留，实际点击仍只认当前按钮和能力。
+    pub(in crate::dock) fn holds_open(self, x: f64, y: f64, plate: (f64, f64), bottom: f64) -> bool {
+        if y > bottom {
+            return false;
+        }
+        if y < self.cy - self.height * 0.5 {
+            return self.over_song(x, y);
+        }
+        (!self.solo && (self.left..=plate.0).contains(&x))
+            || (self.width(1) > 0. && (plate.1..=self.right + self.width(1)).contains(&x))
+    }
+
     pub fn light_at(self, x: f64, y: f64) -> Option<(usize, f32, f32)> {
         if self.over_song(x, y) {
             return Some((0, (x - self.left) as f32, (y - self.cy + self.height * 0.5 + self.rise) as f32));
@@ -368,6 +381,30 @@ fn buttons_match_drawn_positions_and_fold_on_narrow_screens() {
         }
     }
     assert_eq!(p.hit(960., 80.), None);
+}
+
+#[test]
+fn controls_hold_auto_hide_even_when_no_action_is_available() {
+    for free in [198., 330.] {
+        let base = Layout::new(1200., 110., 62., free).unwrap();
+        let plate = (free + 80., 1200. - free - 80.);
+        for l in [base.expanded(false), base.expanded(true).lift(1.)] {
+            for i in 0..3 {
+                let x = l.left + l.transport() + 6. + (i as f64 + 0.5) * l.spacing(0);
+                assert!(l.holds_open(x, 110., plate, 148.));
+                assert!(l.holds_open(x, 147., plate, 148.));
+                assert!(!l.holds_open(x, 149., plate, 148.));
+            }
+            let gap = (l.left + l.width(0) + plate.0) * 0.5;
+            assert!(l.holds_open(gap, 110., plate, 148.));
+            assert_eq!(l.hit(gap, 110.), None);
+            assert!(l.holds_open(l.right + 2., 110., plate, 148.));
+            assert!(!l.holds_open(l.left - 4., 110., plate, 148.));
+            assert!(!l.holds_open(gap, 70., plate, 148.));
+            assert!(!l.music_controls(false).holds_open(gap, 110., plate, 148.));
+            assert!(!l.actions([0.; 4]).holds_open(l.right, 110., plate, 148.));
+        }
+    }
 }
 
 #[test]

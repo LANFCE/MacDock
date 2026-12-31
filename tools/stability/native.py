@@ -37,6 +37,7 @@ GROUPS = {
         "stalled_retraction_live",
         "live_glass_retracts_and_rearms_on_all_edges",
         "maximize_autohide_live",
+        "autohide_controls_live",
         "drag_regions_live",
         "stale_click_targets_live",
         "quick_window_cycle",

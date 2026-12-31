@@ -38,23 +38,14 @@ impl Dock {
         let side = edge.vertical();
         let span = if side { self.win_h } else { self.win_w };
         let pointer = self.along(mx, my);
-        self.control_hover = self.control_at((mx, my));
-        let pointer_panel =
-            self.controls().filter(|_| self.hide < 0.1 && !self.hidden && !self.dragging).and_then(|l| {
-                let (dx, dy) = self.slide_offset();
-                l.light_at(mx - dx, my - dy)
-            });
-        self.panels.point(pointer_panel);
+        let panels = self.controls();
         let (sx, sy) = self.slide_offset();
-        self.panels.proximity(
-            self.controls().filter(|_| !self.cfg.reduce_motion && self.hide < 0.1 && !self.hidden && !self.dragging),
-            mx - sx,
-            my - sy,
-        );
-        self.panels.inside = self.hide < 0.1
-            && !self.hidden
-            && !self.dragging
-            && self.controls().is_some_and(|l| l.over_song(mx - sx, my - sy));
+        let (cx, cy) = (mx - sx, my - sy);
+        let interactive = panels.filter(|_| self.hide < 0.1 && !self.dragging);
+        self.control_hover = interactive.and_then(|l| self.control_in(l, cx, cy));
+        self.panels.point(interactive.and_then(|l| l.light_at(cx, cy)));
+        self.panels.proximity(interactive.filter(|_| !self.cfg.reduce_motion), cx, cy);
+        self.panels.inside = interactive.is_some_and(|l| l.over_song(cx, cy));
         let plate_bottom = self.win_h - self.bottom_gap();
         let plate_top = plate_bottom - plate_h;
         let tallest = self.items.iter().map(|i| i.size).fold(b, f64::max);
@@ -88,7 +79,14 @@ impl Dock {
         let was_retracted = self.hide >= 1.0 && slides && !self.fullscreen;
         let mut show = true;
         if slides {
+            // 滑入时使用最终可停留区域，避免指针比托板先到达按钮就反向收起。
+            // 完全收起仍只允许从屏幕边缘唤醒。
+            let over_controls = self.hide < 1.
+                && panels.is_some_and(|l| {
+                    l.holds_open(mx, my, (self.plate_left, self.plate_left + self.plate_w), self.win_h)
+                });
             let near = hovering
+                || over_controls
                 || self.panels.inside
                 || self.control_hover.is_some()
                 || self.control_press.is_some()

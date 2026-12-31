@@ -527,6 +527,66 @@ fn rapid_transfers_settle_without_idle_repaint() {
 }
 
 #[test]
+#[ignore = "isolated desktop, synthetic media only"]
+fn autohide_controls_live() {
+    use super::{Config, Display, Dock, Item};
+    use std::time::Instant;
+    crate::platform::require_fixture_desktop();
+    let h = super::create_window();
+    let mut cfg = Config::default();
+    cfg.live_glass = false;
+    cfg.auto_hide = true;
+    cfg.music_controls = true;
+    cfg.hide_delay_ms = 0.;
+    cfg.dock_position = "bottom".into();
+    let mut d = Dock::new(h, cfg, Display::primary());
+    d.items.push(Item::new("test".into(), "test".into(), None, 0.));
+    // 不连接用户的播放器。给左右两翼留足宽度，先布置主托板。
+    d.panels.listening = true;
+    d.fit_window();
+    d.win_w = 1100.;
+    d.peek_until = Instant::now() + std::time::Duration::from_secs(1);
+    d.frame_at((-1000., -1000.));
+    d.peek_until = Instant::now();
+    for (auto, maximized) in [(true, false), (false, true)] {
+        d.cfg.auto_hide = auto;
+        d.cfg.hide_maximized = maximized;
+        d.maximized = maximized;
+        for buttons in [None, Some(2), Some(7)] {
+            d.panels.media = buttons.map(|buttons| crate::widget_data::Media {
+                buttons,
+                source: "test".into(),
+                title: "test".into(),
+                artist: String::new(),
+                playing: false,
+                art: None,
+                liked: None,
+            });
+            let l = d.controls().expect("visible panels");
+            for (i, btn) in [Previous, PlayPause, Next].into_iter().enumerate() {
+                let x = l.left + l.transport() + 6. + (i as f64 + 0.5) * l.spacing(0);
+                d.hide = 0.75;
+                d.last_t = d.clock.elapsed().as_secs_f64() - 0.032;
+                d.frame_at((x, l.cy));
+                assert!(d.hide < 0.75, "pointer must be able to reach a rising panel");
+                d.last_t = d.clock.elapsed().as_secs_f64() - 0.9;
+                d.frame_at((x, l.cy));
+                assert_eq!(d.hide, 0.);
+                let enabled = buttons.is_some_and(|v| v & (1 << i) != 0);
+                assert_eq!(d.control_at((x, l.cy)), enabled.then_some(btn));
+            }
+            d.last_t = d.clock.elapsed().as_secs_f64() - 0.9;
+            d.frame_at((-1000., -1000.));
+            assert_eq!(d.hide, 1.);
+            d.frame_at((l.left + 20., l.cy));
+            assert_eq!(d.hide, 1., "hidden controls must not wake the Dock");
+        }
+    }
+    // SAFETY: 只销毁此测试线程创建的窗口。
+    unsafe { windows::Win32::UI::WindowsAndMessaging::DestroyWindow(h).unwrap() };
+}
+
+#[test]
 fn media_hover_never_collapses_at_old_threshold() {
     for height in [44., 50., 61., 64.] {
         let mut p = Panels::default();

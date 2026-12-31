@@ -69,13 +69,14 @@ impl Dock {
             return None;
         }
         let (dx, dy) = self.slide_offset();
-        let l = self.controls()?;
-        if self.panels.media.as_ref().is_some_and(|m| crate::widget_data::netease(&m.source))
-            && l.over_heart(p.0 - dx, p.1 - dy)
-        {
+        self.control_in(self.controls()?, p.0 - dx, p.1 - dy)
+    }
+
+    pub(super) fn control_in(&self, l: controls::Layout, x: f64, y: f64) -> Option<controls::Button> {
+        if self.panels.media.as_ref().is_some_and(|m| crate::widget_data::netease(&m.source)) && l.over_heart(x, y) {
             return Some(controls::Button::Heart);
         }
-        l.hit(p.0 - dx, p.1 - dy).filter(|&b| {
+        l.hit(x, y).filter(|&b| {
             let index = b as u8;
             index >= 3 || self.panels.media.as_ref().is_some_and(|m| m.can(index))
         })
@@ -135,7 +136,8 @@ impl Dock {
         self.press_pt = p;
         self.control_press = self.control_at(p);
         // Do not fire an invisible transport button on a fast click into the title.
-        if self.controls().is_some_and(|l| l.over_song(p.0, p.1)) && !self.panels.ready() {
+        let (dx, dy) = self.slide_offset();
+        if self.controls().is_some_and(|l| l.over_song(p.0 - dx, p.1 - dy)) && !self.panels.ready() {
             self.control_press = None;
             self.wake();
             return;
