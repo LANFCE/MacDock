@@ -79,9 +79,6 @@ impl Rail {
         let paging = arc && self.rows.only_paging(&ids, previous_page, self.page);
         let continuing =
             arc && self.rows.start.is_some() && self.rows.ids[LIMIT - 1].is_some() && ids[LIMIT - 1].is_some();
-        let glide = self.wide()
-            && crate::flyout::motion()
-            && (continuing || (!self.closing && self.reveal.v > 0.95 && (!arc || (!self.expanded && !paging))));
         // Only the arc can have more rows than compact capacity. Comparing
         // host heights would also suppress a real deletion at high DPI.
         let folded = !arc
@@ -89,6 +86,13 @@ impl Rail {
             && self.visible == self.compact_capacity() as usize
             && self.rows.ids[self.visible].is_some()
             && self.rows.ids[..self.visible] == ids[..self.visible];
+        // 收起和反向展开只改变侧栏显隐，不能把正在重排的卡片瞬间吸到终点。
+        let settling = self.rows.start.is_some() && (self.rows.ids == ids || folded);
+        let glide = self.wide()
+            && crate::flyout::motion()
+            && (continuing
+                || settling
+                || (!self.closing && self.reveal.v > 0.95 && (!arc || (!self.expanded && !paging))));
         if folded || (continuing && self.rows.same_order(&ids, previous_page, self.page)) {
             self.rows.reframe(ids, &mut self.lift);
         } else if arc && glide && previous_page != self.page && self.rows.ids != ids {

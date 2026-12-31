@@ -83,6 +83,7 @@ GROUPS = {
         "native_fold",
         "native_fold_reorder",
         "native_row_clock",
+        "native_closing_reorder",
         "native_pixels",
         "native_reveal",
         "native_flow",

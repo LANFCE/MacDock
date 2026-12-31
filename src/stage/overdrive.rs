@@ -409,6 +409,40 @@ fn native_fold() {
 
 #[test]
 #[ignore = "private desktop only, via tools/overdrive/isolate.py"]
+fn native_closing_reorder() {
+    let (mut rail, clients) = fixture(3);
+    crate::flyout::set_motion(true);
+    rail.open = true;
+    rail.reveal.v = 1.;
+    let t = Instant::now();
+    rail.paint_at(t);
+    assert!(!rail.arc() && rail.visible >= 2);
+    rail.groups.swap(0, 1);
+    rail.paint_at(t);
+    let frame = t + Duration::from_millis(96);
+    rail.paint_at(frame);
+    let row = (rail.rows.offset[0], rail.rows.speed[0], rail.rows.opacity[0]);
+    assert!(row.0 > 0. && row.0 < 1. && row.1 < 0.);
+    rail.closing = true;
+    rail.reveal.v = 0.87;
+    rail.paint_at(frame);
+    assert_eq!(row, (rail.rows.offset[0], rail.rows.speed[0], rail.rows.opacity[0]));
+    let away = POINT { x: rail.area.right + 20, y: rail.area.top + 20 };
+    rail.event_at(WM_MOUSEMOVE, 0, Some(away));
+    assert!(rail.closing, "stale pointer event reopened the sidebar");
+    rail.paint_at(frame + Duration::from_millis(16));
+    assert!(rail.rows.offset[0] > 0. && rail.rows.offset[0] < row.0);
+    // 反向展开时尚未完成的行重排仍须沿用原来的时钟。
+    rail.closing = false;
+    rail.paint_at(frame + Duration::from_millis(42));
+    assert_eq!(rail.rows.start, Some(t));
+    rail.paint_at(t + Duration::from_millis(500));
+    assert!(rail.rows.start.is_none());
+    finish(rail, clients);
+}
+
+#[test]
+#[ignore = "isolated Windows desktop"]
 fn native_row_clock() {
     let (mut rail, clients) = fixture(7);
     assert!(rail.wide());

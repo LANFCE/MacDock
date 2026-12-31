@@ -351,6 +351,10 @@ impl Rail {
                 self.wallpaper(true);
             }
             WM_MOUSEMOVE => {
+                // 移动消息排队期间侧栏可能已离开指针，别用迟到的事件反转收起动画。
+                if self.closing && self.drag.is_none() && self.outside(p) {
+                    return;
+                }
                 cancel(self.host, CLOSE);
                 unsafe {
                     let mut track = TRACKMOUSEEVENT {
