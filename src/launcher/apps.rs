@@ -27,6 +27,17 @@ use categories::{category, MAX_FOLDERS};
 use categories::{load_categories, set_category, Categories, CATS};
 use ordering::{app_order, AppOrder};
 
+// 管理菜单在 runtime 中弹出。UI 线程只保留失效标记，复用应用列表已有的数据通知。
+// 不在每一批图标到达时读取分类文件，也不把菜单打开时的旧快照写回。
+thread_local! {
+    static MENU_DIRTY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn menu_changed() {
+    MENU_DIRTY.set(true);
+    super::catalog::notify();
+}
+
 // True only for the pin/unpin action. The caller owns Dock persistence.
 pub fn manage(
     owner: windows::Win32::Foundation::HWND,
@@ -52,14 +63,20 @@ pub fn manage(
     let choice = match crate::menu::apps_popup(owner, &rows, Anchor::Point(point.x, point.y), scale) {
         Some(0) => return true,
         Some(1) => {
+            let before = RECENT_EPOCH.load(std::sync::atomic::Ordering::Relaxed);
             edit_history(spec, false);
+            if RECENT_EPOCH.load(std::sync::atomic::Ordering::Relaxed) != before {
+                menu_changed();
+            }
             return false;
         }
         Some(3) if writable => None,
         Some(i) if writable && (4..rows.len()).contains(&i) => Some(CATS[i - 4].0.into()),
         _ => return false,
     };
-    let _ = set_category(spec, choice);
+    if set_category(spec, choice).is_some_and(|saved| saved != overrides) {
+        menu_changed();
+    }
     false
 }
 
@@ -191,9 +208,20 @@ impl Apps {
     }
 
     fn pick_up(&mut self) {
-        if CATALOG.sync_into(&mut self.apps) {
+        let catalog_changed = CATALOG.sync_into(&mut self.apps);
+        if MENU_DIRTY.take() {
+            self.refresh_menu(load_categories(), load_recents());
+        } else if catalog_changed {
             self.sort_out();
         }
+    }
+
+    fn refresh_menu(&mut self, overrides: Option<Categories>, recents: Vec<String>) {
+        if let Some(saved) = overrides {
+            self.overrides = saved;
+        }
+        self.recent_specs = recents;
+        self.sort_out();
     }
 
     fn filter(&mut self) {
@@ -457,6 +485,7 @@ impl Content for Apps {
     }
 
     fn closing(&mut self) {
+        MENU_DIRTY.set(false);
         close_catalog();
     }
 

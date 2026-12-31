@@ -13,6 +13,35 @@ fn apps(names: &[&str], recent: &[&str]) -> Apps {
 }
 
 #[test]
+fn menu_updates_visible_category_recents_and_identity_without_reopening() {
+    let mut a = apps(&["Alpha", "Beta", "Gamma"], &["Beta"]);
+    let specs: Vec<_> = a.apps.iter().map(|app| app.spec.clone()).collect();
+    let mut data = Categories::default();
+    data.insert(specs[0].clone(), "folder:A".into());
+    data.insert(specs[1].clone(), "folder:B".into());
+    data.insert(specs[2].clone(), CATS[4].0.into());
+    a.refresh_menu(Some(data.clone()), vec![specs[1].clone()]);
+    a.set_cat(Some(CATS.len()));
+    assert_eq!(a.shown, vec![0]);
+    data.insert(specs[0].clone(), CATS[4].0.into());
+    a.refresh_menu(Some(data.clone()), vec![]);
+    assert_eq!(a.cat, None, "an empty folder must not silently switch to the next folder");
+    assert!(a.recent.is_empty());
+    a.set_cat(Some(4));
+    assert_eq!(a.shown, vec![0, 2]);
+    data.remove(&specs[0]);
+    a.refresh_menu(Some(data.clone()), vec![]);
+    assert_eq!(a.cat, Some(4));
+    assert_eq!(a.shown, vec![2]);
+    a.set_query("Beta".into());
+    a.refresh_menu(None, vec![]);
+    assert_eq!(a.query, "Beta");
+    assert_eq!(a.shown, vec![1]);
+    assert_eq!(a.overrides, data);
+    assert!(!MENU_DIRTY.get());
+}
+
+#[test]
 fn escape_clears_search_then_exits() {
     let mut a = apps(&["Terminal"], &[]);
     a.set_query("ter".into());

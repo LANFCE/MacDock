@@ -695,10 +695,16 @@ impl Apps {
         self.sort_out();
     }
     pub(super) fn sort_out(&mut self) {
+        // 最后一个项目移出文件夹时，排序后的同一数字可能已经指向另一个文件夹。
+        let selected_folder =
+            self.cat.and_then(|c| c.checked_sub(CATS.len())).and_then(|i| self.folders.get(i).cloned());
         self.folders = self.overrides.values().filter_map(|v| v.strip_prefix("folder:").map(String::from)).collect();
         self.folders.sort();
         self.folders.dedup();
         self.folders.truncate(MAX_FOLDERS);
+        if let Some(name) = selected_folder {
+            self.cat = self.folders.iter().position(|f| f == &name).map(|i| i + CATS.len());
+        }
         self.cat_of = self
             .apps
             .iter()
