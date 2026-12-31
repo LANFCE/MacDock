@@ -710,6 +710,16 @@ fn auto_bar_live() {
     b.frost = Some(wallpaper);
     b.apply_context(false, false, true, false);
     assert_eq!(pixel(&mut b).alpha(), 255);
+    // 自动隐藏时即使前台变成全屏，壁纸底色和悬停胶囊也要使用同一套对比度。
+    b.dark_text = true;
+    b.hover = Some(0);
+    b.redraw();
+    let hovered = b.surface.as_mut().unwrap().bytes().to_vec();
+    b.apply_context(false, true, true, false);
+    assert!(pixel(&mut b).alpha() == 255 && pixel(&mut b).blue() > 100);
+    assert!(b.surface.as_mut().unwrap().bytes() == hovered, "hover tint changed in auto-hide fullscreen");
+    b.hover = None;
+    b.apply_context(false, false, true, false);
     b.solid_mix = 0.25;
     b.redraw();
     assert_eq!(pixel(&mut b).alpha(), 255, "title must not bleed through");

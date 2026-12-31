@@ -124,11 +124,20 @@ impl MenuBar {
     }
 
     // A short-lived strip cache avoids relayout, font rasterization and shadow blur per move.
+    fn dark_strip(&self) -> bool {
+        self.over_app && !self.auto_hide
+    }
+
+    fn dark_ink(&self) -> bool {
+        !self.dark_strip() && if self.solid_mix >= 0.5 { !self.solid_dark } else { self.dark_text }
+    }
+
     pub(super) fn paint_light(&mut self) {
         let Some((x, w)) = self.light_slot(self.hover).filter(|_| !self.hidden && self.open.is_none()) else {
             self.end_light();
             return;
         };
+        let dark = self.dark_ink();
         let Some((sf, bg)) = self.surface.as_mut().zip(self.light.base.as_ref()) else {
             self.end_light();
             self.dirty = true;
@@ -150,7 +159,6 @@ impl MenuBar {
         let tf = Transform::from_scale(d, d);
         let cut = if self.light.down { 2. } else { 0. };
         let rect = (u + cut, 2. + cut * 0.5, v - cut * 2., H as f32 - 4. - cut);
-        let dark = !self.over_app && if self.solid_mix >= 0.5 { !self.solid_dark } else { self.dark_text };
         let mut pm = sf.pixmap();
         if let Some(path) = gfx::rrect(rect.0, rect.1, rect.2, rect.3, 13.) {
             let mut ink = Paint { anti_alias: true, ..Default::default() };
@@ -181,12 +189,11 @@ impl MenuBar {
             self.surface = Surface::new(w, h);
         }
         let dpi = self.dpi as f32;
-        let dark_strip = self.over_app && !self.auto_hide;
-        let text_dark = !dark_strip && if self.solid_mix >= 0.5 { !self.solid_dark } else { self.dark_text };
+        let text_dark = self.dark_ink();
         let mut pm = Pixmap::new(w, h).unwrap();
         // macOS 26: no bar at all, the content sits on the wallpaper. The bar's own pixels stay at alpha 1 so
         // the whole strip still takes clicks; hover / open highlights go on that layer, under the content.
-        if dark_strip {
+        if self.dark_strip() {
             // 只有用户要求在真正的非独占全屏上常驻时才使用深色对比底。
             pm.fill(Color::from_rgba8(0x1E, 0x1C, 0x1C, 0xEB));
         } else {
