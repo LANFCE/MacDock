@@ -30,6 +30,9 @@
 ### 7. `Nilesoft Shell` macOS 深色磨砂圆角 + 苹果蓝高亮右键菜单
 ![Nilesoft Shell macOS 磨砂右键菜单](./nilesoft-menu.jpg)
 
+### 8. `ful1e5/apple_cursor` macOS 风格鼠标指针（悬停冰块 Dock 实拍）
+![ful1e5/apple_cursor macOS 指针实拍](./apple-cursor-live.png)
+
 ## 全部 7 个代码提交汇总
 
 | 提交 | 修改说明 | 主要文件 |
