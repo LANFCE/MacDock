@@ -38,16 +38,9 @@ impl Dock {
                 DockEdge::Right => self.display.right_strip(t),
                 DockEdge::Bottom => self.display.bottom_strip(t),
             };
-            crate::taskbar::appbar_message(ABM_QUERYPOS, &mut d);
-            // keep the long span QUERYPOS returned (the menu bar already owns the top) and pin the thickness
-            match self.edge() {
-                DockEdge::Left => d.rc.right = d.rc.left + t,
-                DockEdge::Right => d.rc.left = d.rc.right - t,
-                DockEdge::Bottom => d.rc.top = d.rc.bottom - t,
-            }
-            let requested = d.rc;
-            if self.reserved != Some(requested) && crate::taskbar::appbar_message(ABM_SETPOS, &mut d) != 0 {
-                self.reserved = Some(d.rc);
+            let previous = self.reserved;
+            self.reserved = crate::taskbar::reserve_edge(&mut d, t, previous);
+            if self.reserved.is_some() && self.reserved != previous {
                 if self.edge().vertical() {
                     SetTimer(self.hwnd, TIMER_WORKAREA, 420, None);
                 }

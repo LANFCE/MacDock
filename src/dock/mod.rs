@@ -35,9 +35,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 #[cfg(test)]
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
-use windows::Win32::UI::Shell::{
-    SHEmptyRecycleBinW, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
-};
+use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABM_NEW, ABM_REMOVE, APPBARDATA};
 
 use crate::config::DockEdge;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -938,7 +936,7 @@ pub struct Dock {
     sig: String,
     refreshes: u32,
     appbar: bool,
-    reserved: Option<windows::Win32::Foundation::RECT>,
+    reserved: Option<crate::taskbar::Reservation>,
     // auto-hide
     hide: f64,
     peek_until: Instant,

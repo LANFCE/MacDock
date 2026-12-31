@@ -213,6 +213,7 @@ pub struct MenuBar {
     screen_w: f64,
     screen_h: f64,
     appbar: bool,
+    reserved: Option<crate::taskbar::Reservation>,
     hidden: bool,
     auto_hide: bool,
     // 窗口侵入保留区时临时让出边缘，不修改设置或撤销 AppBar。
@@ -272,6 +273,7 @@ impl MenuBar {
             screen_w: sw,
             screen_h: sh,
             appbar: false,
+            reserved: None,
             hidden: false,
             auto_hide: false,
             yielding: false,

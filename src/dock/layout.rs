@@ -166,7 +166,9 @@ impl Dock {
     }
     pub(super) fn win_y(&self) -> f64 {
         match self.edge() {
-            DockEdge::Bottom => self.reserved.unwrap_or(self.display.rect).bottom as f64 / self.dpi - self.win_h,
+            DockEdge::Bottom => {
+                self.reserved.map_or(self.display.rect, |r| r.granted).bottom as f64 / self.dpi - self.win_h
+            }
             DockEdge::Left | DockEdge::Right => {
                 let top = self.display.rect.top as f64 / self.dpi;
                 let inset = if self.display.primary && self.cfg.menu_bar { 30.0 } else { 0.0 };

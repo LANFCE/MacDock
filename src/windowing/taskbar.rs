@@ -5,9 +5,12 @@ use std::cell::Cell;
 mod recovery;
 
 use windows::core::w;
-use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
-use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_GETSTATE, ABM_SETSTATE, APPBARDATA};
+use windows::Win32::UI::Shell::{
+    SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_QUERYPOS, ABM_SETPOS, ABM_SETSTATE,
+    APPBARDATA,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetClassNameW, GetShellWindow, GetWindowThreadProcessId, IsWindowVisible, ShowWindowAsync, SW_HIDE,
     SW_SHOW,
@@ -168,6 +171,77 @@ unsafe fn checked_message(msg: u32, data: &mut APPBARDATA) -> Option<usize> {
         return None;
     }
     Some(SHAppBarMessage(msg, data))
+}
+
+/// 只在查询结果变化时重新占位。SETPOS 会触发 ABN_POSCHANGED，
+/// 而 Explorer 最终给出的矩形可能与请求不同，不能拿两个矩形直接判重。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Reservation {
+    requested: RECT,
+    pub(crate) granted: RECT,
+}
+
+pub(crate) fn reserve_edge(d: &mut APPBARDATA, thickness: i32, old: Option<Reservation>) -> Option<Reservation> {
+    // SAFETY: 只传入已登记的自有 AppBar 及同步调用期间有效的 APPBARDATA。
+    place_edge(d, thickness, old, |msg, data| unsafe { appbar_message(msg, data) != 0 })
+}
+
+fn place_edge(
+    d: &mut APPBARDATA,
+    thickness: i32,
+    old: Option<Reservation>,
+    mut send: impl FnMut(u32, &mut APPBARDATA) -> bool,
+) -> Option<Reservation> {
+    if thickness <= 0 || !send(ABM_QUERYPOS, d) {
+        return None;
+    }
+    match d.uEdge {
+        ABE_TOP => d.rc.bottom = d.rc.top.checked_add(thickness)?,
+        ABE_BOTTOM => d.rc.top = d.rc.bottom.checked_sub(thickness)?,
+        ABE_LEFT => d.rc.right = d.rc.left.checked_add(thickness)?,
+        ABE_RIGHT => d.rc.left = d.rc.right.checked_sub(thickness)?,
+        _ => return None,
+    }
+    let requested = d.rc;
+    if old.is_some_and(|r| r.requested == requested) {
+        return old;
+    }
+    send(ABM_SETPOS, d).then_some(Reservation { requested, granted: d.rc })
+}
+
+#[test]
+fn appbars_ignore_echoes_and_retry_failed_reservations() {
+    for edge in [ABE_TOP, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT] {
+        let rect = RECT { left: -1920, top: -1080, right: 0, bottom: 0 };
+        let mut d = APPBARDATA { uEdge: edge, rc: rect, ..Default::default() };
+        for reject in [ABM_QUERYPOS, ABM_SETPOS] {
+            assert!(place_edge(&mut d, 40, None, |m, _| m != reject).is_none());
+        }
+        let mut commits = 0;
+        let mut shell = |m, data: &mut APPBARDATA| {
+            if m == ABM_QUERYPOS {
+                data.rc = rect;
+            } else {
+                assert_eq!(m, ABM_SETPOS);
+                commits += 1;
+                data.rc.left += 2;
+            }
+            true
+        };
+        let saved = place_edge(&mut d, 40, None, &mut shell).unwrap();
+        let r = saved.requested;
+        if matches!(edge, ABE_TOP | ABE_BOTTOM) {
+            assert_eq!(r.bottom - r.top, 40);
+        } else {
+            assert_eq!(r.right - r.left, 40);
+        }
+        assert_ne!(saved.requested, saved.granted);
+        for _ in 0..20 {
+            assert_eq!(place_edge(&mut d, 40, Some(saved), &mut shell), Some(saved));
+        }
+        assert!(place_edge(&mut d, 60, Some(saved), &mut shell).is_some());
+        assert_eq!(commits, 2);
+    }
 }
 
 fn bars(main: HWND, shell_pid: u32) -> Vec<HWND> {

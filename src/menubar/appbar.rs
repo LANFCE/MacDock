@@ -1,7 +1,7 @@
 //! 菜单栏 AppBar 预留、自动隐藏边缘触发与最大化窗口遮挡检测。
 
 use windows::Win32::Foundation::{POINT, RECT};
-use windows::Win32::UI::Shell::{ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA};
+use windows::Win32::UI::Shell::{ABE_TOP, ABM_NEW, ABM_REMOVE, APPBARDATA};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::status::clock_text;
@@ -60,20 +60,19 @@ impl MenuBar {
                 self.appbar = true;
             }
             d.rc = RECT { left: 0, top: 0, right: self.px(self.screen_w), bottom: self.px(H) };
-            crate::taskbar::appbar_message(ABM_QUERYPOS, &mut d);
-            d.rc.bottom = d.rc.top + self.px(H);
-            crate::taskbar::appbar_message(ABM_SETPOS, &mut d);
+            self.reserved = crate::taskbar::reserve_edge(&mut d, self.px(H), self.reserved);
         }
     }
 
     /// Explorer owns AppBar registrations; a new shell starts with an empty list.
     pub fn shell_restarted(&mut self) {
         self.appbar = false;
+        self.reserved = None;
         self.reserve();
     }
 
     pub fn ensure_reservation(&mut self) {
-        if !self.appbar {
+        if self.reserved.is_none() && !self.auto_hide {
             self.reserve();
         }
     }
@@ -85,6 +84,7 @@ impl MenuBar {
                 crate::taskbar::appbar_message(ABM_REMOVE, &mut d);
             }
             self.appbar = false;
+            self.reserved = None;
         }
     }
 
