@@ -46,6 +46,7 @@ GROUPS = {
         "native_cycles_live",
         "mixed_placement",
         "stale_restore_live",
+        "external_restore_handoff_live",
         "queued_restore_keeps_snapshot",
         "overlapping_minimize_live",
         "restore_pair_live",

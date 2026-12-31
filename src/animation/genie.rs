@@ -554,6 +554,7 @@ impl Genie {
             return;
         }
         // let the window finish painting after it comes to front or stops moving
+        self.accept_external_restore(h);
         self.pending.retain(|p| p.1 != h.0 as isize);
         self.pending.push((Instant::now() + Duration::from_millis(100), h.0 as isize));
         unsafe {

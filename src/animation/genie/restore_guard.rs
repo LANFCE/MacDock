@@ -85,6 +85,87 @@ fn stale_restore_live() {
 }
 
 #[test]
+#[ignore = "isolated Windows desktop, fixture windows only"]
+fn external_restore_handoff_live() {
+    crate::platform::require_fixture_desktop();
+    // 只操作本线程创建的测试窗口。触发前台回调前，先由应用自行完成恢复。
+    unsafe {
+        let mut g = Genie::new();
+        let h = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            w!("Restore handoff"),
+            WS_OVERLAPPEDWINDOW,
+            90,
+            70,
+            320,
+            240,
+            None,
+            None,
+            GetModuleHandleW(None).unwrap(),
+            None,
+        )
+        .unwrap();
+        let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+        let key = h.0 as isize;
+        let win = R { x: 90., y: 70., w: 320., h: 240. };
+        let icon = R { x: 270., y: 490., w: 40., h: 40. };
+        let calls = shell::FOCUS_CALLS.load(Ordering::Relaxed);
+        g.store(key, Pixmap::new(320, 240).unwrap(), win);
+        g.restore(h, vec![h], icon, Pour::Down);
+        assert!(g.anim.is_some());
+        g.on_foreground_or_moved(h);
+        assert!(g.anim.is_some(), "stale notice cancelled a real restore");
+        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        g.on_foreground_or_moved(h);
+        assert!(g.anim.is_none(), "real window and Genie preview would remain visible together");
+        assert!(!IsWindowVisible(g.overlay()).as_bool());
+        assert_eq!(shell::FOCUS_CALLS.load(Ordering::Relaxed), calls);
+        assert!(!IsIconic(h).as_bool());
+        assert!(g.snapshot(key).is_some());
+
+        // 成组恢复中第一个窗口先出现，第二个仍要回到原位，不得覆盖更新的焦点选择。
+        let other = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            w!("Peer"),
+            WS_OVERLAPPEDWINDOW,
+            460,
+            70,
+            320,
+            240,
+            None,
+            None,
+            GetModuleHandleW(None).unwrap(),
+            None,
+        )
+        .unwrap();
+        let _ = ShowWindow(other, SW_SHOWMINNOACTIVE);
+        let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+        g.store(other.0 as isize, Pixmap::new(320, 240).unwrap(), R { x: 460., ..win });
+        g.restore(h, vec![h, other], icon, Pour::Down);
+        assert_eq!(g.anim.as_ref().unwrap().items.len(), 2);
+        let latest = shell::FocusRequest::claim();
+        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        g.on_foreground_or_moved(h);
+        let start = Instant::now();
+        while IsIconic(other).as_bool() && start.elapsed() < Duration::from_secs(1) {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = DispatchMessageW(&msg);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(!IsIconic(other).as_bool() && latest.current() && g.anim.is_none());
+        assert_eq!(shell::FOCUS_CALLS.load(Ordering::Relaxed), calls);
+        g.reset_overlay();
+        DestroyWindow(other).unwrap();
+        DestroyWindow(h).unwrap();
+        DestroyWindow(g.hwnd).unwrap();
+    }
+}
+
+#[test]
 #[ignore = "interactive Windows desktop"]
 fn mixed_placement() {
     fn flush() {

@@ -114,6 +114,15 @@ impl Genie {
     }
 
     fn begin_surface(&mut self, a: &mut Anim, area: R) -> bool {
+        // 异步创建设备期间应用可以先行恢复。由调用方兑现原请求，避免再叠一份缩略图。
+        if a.initial_restore
+            && a.restore
+            && a.items.iter().any(|it| {
+                it.h != 0 && unsafe { !IsIconic(hwnd_of(it.h)).as_bool() && IsWindowVisible(hwnd_of(it.h)).as_bool() }
+            })
+        {
+            return false;
+        }
         let setup = Instant::now();
         self.ensure_surface(area);
         let setup_ms = setup.elapsed().as_secs_f64() * 1000.;
@@ -131,6 +140,29 @@ impl Genie {
             let _ = ShowWindow(self.overlay(), SW_SHOWNOACTIVATE);
         }
         true
+    }
+
+    /// 在已有的前台、移动结束通知上交接，不给动画帧增加窗口扫描。
+    pub(super) fn accept_external_restore(&mut self, h: HWND) {
+        let Some(a) = self.anim.as_ref() else { return };
+        if !a.initial_restore || !a.restore || a.finished.is_some() {
+            return;
+        }
+        let key = h.0 as isize;
+        if !a.items.iter().any(|it| it.h == key && same_owner(key, it.pid))
+            || unsafe { IsIconic(h).as_bool() || !IsWindowVisible(h).as_bool() }
+        {
+            return;
+        }
+        // 单窗口已自行恢复，无须再次争取焦点。成组操作仍需兑现其它窗口的恢复请求。
+        let pending = match &a.done {
+            Then::Restore(wins, _) if wins.iter().any(|&(w, _)| w != h) => Some(a.done.clone()),
+            _ => None,
+        };
+        self.finish_dissolve(Some(key));
+        if let Some(done) = pending {
+            done.run();
+        }
     }
 
     pub(super) fn finish_dissolve(&mut self, target: Option<isize>) {
