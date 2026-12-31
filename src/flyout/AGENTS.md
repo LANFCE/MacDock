@@ -15,7 +15,7 @@
 ## 状态所有者与允许依赖
 
 - UI 线程 `thread_local!` 持有 `EXIT`、`PANEL_CLOSED`、`LAST_COMPACT`、`SCALED`、`menu::STATE`；跨线程缓存仅限 `BACKDROP`/`SEED` 与 `MOTION`。
-- 允许依赖 `platform`（`capture`/`display`/`report_error`）、`rendering`（`gfx`/`backdrop`）、`windowing::shell`、`menubar::Extra`、`dock`、`animation::genie`、`launcher::launchpad`、`tray::fly_tray`、`config`、`i18n` 与 `runtime::{Ev, EVENTS, push, ensure_no_activate}`。
+- 允许依赖 `platform`（`capture`/`display`/`com`/`report_error`）、`rendering`（`gfx`/`backdrop`）、`windowing::shell`、`menubar::Extra`、`dock`、`animation::genie`、`launcher::launchpad`、`tray::fly_tray`、`config`、`i18n` 与 `runtime::{Ev, EVENTS, push, ensure_no_activate}`。
 
 ## 资源生命周期、风险与跨区规则
 

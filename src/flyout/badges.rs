@@ -69,8 +69,33 @@ pub(crate) fn toasts() -> Option<Vec<(String, i64)>> {
     read_rows(false).map(|rows| rows.into_iter().map(|n| (n.app, n.at)).collect())
 }
 
-fn query(details: bool) -> Vec<Notice> {
-    read_rows(details).unwrap_or_default()
+fn decorate(rows: &mut [Notice]) {
+    // 只在面板线程加载名称和图标。COM 失败时仍可显示来自数据库的文本。
+    let com = crate::platform::com::sta();
+    let mut groups = HashMap::new();
+    let mut names = HashMap::new();
+    let mut icons = HashMap::new();
+    for n in rows {
+        let next = groups.len();
+        n.group = *groups.entry(n.app.clone()).or_insert(next);
+        let name = names.entry(n.app.clone()).or_insert_with(|| {
+            let fallback = n.app.split('!').next().unwrap_or("").rsplit(['\\', '.']).next().unwrap_or("");
+            if com.is_err() || n.app.contains(['/', '\\', ':']) {
+                fallback.to_owned()
+            } else {
+                crate::shell::friendly_name(None, Some(&n.app), fallback)
+            }
+        });
+        if com.is_ok() && !n.app.contains(['/', '\\', ':']) && (icons.len() < 16 || icons.contains_key(&n.app)) {
+            n.icon = icons
+                .entry(n.app.clone())
+                .or_insert_with(|| {
+                    crate::shell::icon(&format!(r"shell:AppsFolder\{}", n.app), 72).map(std::sync::Arc::new)
+                })
+                .clone();
+        }
+        n.app.clone_from(name);
+    }
 }
 
 // 区分一次成功的空结果与系统通知库暂时繁忙，避免一次失败把红点清空。
@@ -202,7 +227,7 @@ pub struct Center {
     dismissed: Vec<(i64, String)>,
     skip_click: bool,
     rows: Vec<Notice>,
-    rx: Option<std::sync::mpsc::Receiver<Vec<Notice>>>,
+    rx: Option<std::sync::mpsc::Receiver<Option<Vec<Notice>>>>,
     refreshed: std::time::Instant,
     hwnd: isize,
     first: usize,
@@ -283,38 +308,13 @@ impl Center {
         if std::thread::Builder::new()
             .name("notification-panel".into())
             .spawn(move || {
-                let mut rows = query(true);
-                let mut groups = HashMap::new();
-                let mut names = HashMap::new();
-                let mut icons = HashMap::new();
-                unsafe {
-                    let _ = windows::Win32::System::Com::CoInitializeEx(
-                        None,
-                        windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
-                    );
+                let mut rows = read_rows(true);
+                if let Some(rows) = rows.as_mut() {
+                    decorate(rows);
                 }
-                for n in &mut rows {
-                    let next = groups.len();
-                    n.group = *groups.entry(n.app.clone()).or_insert(next);
-                    let name = names.entry(n.app.clone()).or_insert_with(|| {
-                        let fallback = n.app.split('!').next().unwrap_or("").rsplit(['\\', '.']).next().unwrap_or("");
-                        if n.app.contains(['/', '\\', ':']) {
-                            fallback.to_owned()
-                        } else {
-                            crate::shell::friendly_name(None, Some(&n.app), fallback)
-                        }
-                    });
-                    if !n.app.contains(['/', '\\', ':']) && (icons.len() < 16 || icons.contains_key(&n.app)) {
-                        n.icon = icons
-                            .entry(n.app.clone())
-                            .or_insert_with(|| {
-                                crate::shell::icon(&format!(r"shell:AppsFolder\{}", n.app), 72).map(std::sync::Arc::new)
-                            })
-                            .clone();
-                    }
-                    n.app.clone_from(name);
-                }
-                if tx.send(rows).is_ok() {
+                if tx.send(rows).is_ok()
+                    && crate::shell::window_pid(windows::Win32::Foundation::HWND(h as _)) == std::process::id()
+                {
                     unsafe {
                         let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                             windows::Win32::Foundation::HWND(h as _),
@@ -355,6 +355,11 @@ impl crate::flyout::Content for Center {
             }
             return;
         }
+        // 就绪消息未送达时，沿用现有节拍回收结果，避免面板永远停在读取中。
+        if self.rx.is_some() {
+            self.data();
+            return;
+        }
         if self.swipe.is_none()
             && self.stacks.open.is_none()
             && self.refreshed.elapsed().as_secs() >= 14
@@ -367,7 +372,8 @@ impl crate::flyout::Content for Center {
     }
     fn data(&mut self) {
         match self.rx.as_ref().map(|rx| rx.try_recv()) {
-            Some(Ok(mut rows)) => {
+            Some(Ok(Some(mut rows))) => {
+                self.failed = false;
                 rows.retain(|n| !self.dismissed.iter().any(|(t, a)| *t == n.at && *a == n.app));
                 self.dismissed.retain(|(t, _)| *t > now_filetime() - 864000000000);
                 self.swipe = None;
@@ -377,7 +383,8 @@ impl crate::flyout::Content for Center {
                 self.expanded = None;
                 self.rx = None;
             }
-            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+            // 数据库忙与真正的空列表不同，保留最后一次成功读取的通知和展开状态。
+            Some(Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                 self.rx = None;
                 self.failed = true;
             }
@@ -636,6 +643,27 @@ fn notification_stacks_preserve_identity_and_order() {
     assert!(!c.animating());
 }
 #[test]
+fn notification_read_failure_preserves_cards_but_a_confirmed_empty_result_clears_them() {
+    use crate::flyout::Content;
+    let mut c = Center::new();
+    c.rows.push(Notice { group: 0, app: "QQ".into(), at: 1, lines: vec![], icon: None });
+    c.expanded = Some(0);
+    let (tx, rx) = std::sync::mpsc::channel();
+    c.rx = Some(rx);
+    tx.send(None).unwrap();
+    c.data();
+    assert!(c.failed && c.rx.is_none() && c.expanded == Some(0));
+    assert_eq!(c.rows.len(), 1);
+    let (tx, rx) = std::sync::mpsc::channel();
+    c.rx = Some(rx);
+    c.tick();
+    assert!(c.rx.is_some() && c.rows.len() == 1);
+    tx.send(Some(Vec::new())).unwrap();
+    c.tick();
+    assert!(!c.failed && c.rx.is_none() && c.rows.is_empty() && c.expanded.is_none());
+}
+
+#[test]
 fn swipe_only_hides_one_local_card() {
     use crate::flyout::Content;
     let mut c = Center::new();
@@ -715,7 +743,7 @@ fn shared_notification_cursor_survives_monitor_removal() {
 #[test]
 #[ignore]
 fn notification_probe() {
-    let rows = query(true);
+    let rows = read_rows(true).expect("unavailable notification database");
     println!("{} entries, {} with text", rows.len(), rows.iter().filter(|n| !n.lines.is_empty()).count());
     assert!(rows.len() <= 60 && rows.windows(2).all(|v| v[0].at >= v[1].at));
 }
