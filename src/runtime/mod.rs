@@ -52,7 +52,7 @@ struct App {
     fs_history: FullscreenHistory,
     /// the menu bar is out of the way for a full-screen app (it stays up over one with MenuBarFullscreen)
     bar_away: bool,
-    explorer_pid: Option<u32>,
+    explorer_bar: Option<(HWND, u32)>,
     /// menu bar, widgets, Alt+Tab, Claude login as this process started them (changing them needs a restart)
     started: [bool; 4],
     desktop_pending: bool,
@@ -263,7 +263,7 @@ Copy macdock.exe to a normal folder (for example %LOCALAPPDATA%\\Programs\\MacDo
         bar_foreground: HWND::default(),
         fs_history: Default::default(),
         bar_away: false,
-        explorer_pid: taskbar::explorer_pid(),
+        explorer_bar: taskbar::explorer_taskbar(),
         desktop_pending: false,
         desktop_exposed: false,
         started,

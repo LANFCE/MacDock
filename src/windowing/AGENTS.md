@@ -10,7 +10,7 @@
 | [shell.rs](shell.rs) | Shell 胶水：`system_directory`、`wide`、`eq_ic`、`link_target`、`item_aumid`、`profile_directory`、`shortcut_identity`、`window_identity`、`window_aumid`、`display_name`、`icon`、`friendly_name` 等；`hbitmap_pixels` 经 `checked_dib_layout` 校验 32bpp/单平面/尺寸 `<=4096`/stride/溢出 |
 | [shell/enumeration.rs](shell/enumeration.rs) / [shell/process.rs](shell/process.rs) | `AppWindow`、`Shell`、`process_info`、`app_windows`、`overview_windows` 及单次借用句柄的 `query_process`/`exe_name`（缓存不持有系统句柄） |
 | [fullscreen.rs](fullscreen.rs) | `snapshot::scan`、`Snapshot`、`FullscreenHistory`（仅读取外部窗口状态，跨屏保留全屏记录） |
-| [taskbar.rs](taskbar.rs) / [taskbar/recovery.rs](taskbar/recovery.rs) | `explorer_taskbar`、`explorer_pid`、`appbar_message`、`recover`、`hide`、`keep_hidden`、`ensure_hidden`、`restore`、`retry_restore`；原始状态 1 字节可靠持久化，损坏/不可读时禁止隐藏 |
+| [taskbar.rs](taskbar.rs) / [taskbar/recovery.rs](taskbar/recovery.rs) | `explorer_taskbar`（HWND + PID）、`appbar_message`、`recover`、`hide`、`keep_hidden`、`ensure_hidden`、`restore`、`retry_restore`；原始状态 1 字节可靠持久化，损坏/不可读时禁止隐藏 |
 | [spaces.rs](spaces.rs) | Win11 虚拟桌面 `Spaces`（`cleanup`/`read`/`ids`/`of`/`names`/`rename`/`reorder`/`remove`/`switch`/`create`/`move_to`），严格绑定精确 COM 接口 ID |
 | [preview_worker.rs](preview_worker.rs) | `Request`、`WM_FAN_PICK`；Fan/Picker 单收件箱跨线程请求，窗口/键/待办一起交接，防 HWND 复用误投 |
 | [fan.rs](fan.rs) + `fan/{cards,layout,tests}.rs` | `show`/`hide`/`is_open`/`open_for`/`fit`/`start`；工作线程采集快照卡片，每张卡片独立降级 |

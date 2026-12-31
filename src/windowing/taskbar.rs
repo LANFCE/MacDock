@@ -48,6 +48,8 @@ thread_local! {
     static RETRY_AFTER: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
     /// the show-event hook on Explorer's process and that process id (Explorer restarts get a new one)
     static WATCH: Cell<(isize, u32)> = const { Cell::new((0, 0)) };
+    // 仅开机、Explorer 重建和显示布局变化后，借用现有刷新复核自动隐藏预留。
+    static VERIFY: Cell<u8> = const { Cell::new(0) };
 }
 
 const EVENT_OBJECT_SHOW: u32 = 0x8002;
@@ -62,15 +64,34 @@ fn is_bar(h: HWND) -> bool {
 
 /// Explorer shows the taskbar again on its own (leaving a fullscreen app, minimizing one, display changes):
 /// hide it the moment that happens instead of waiting for the next refresh tick, so it never flashes.
-unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
-    if obj == 0 && !h.0.is_null() && STATE.get().hidden() && is_bar(h) {
-        let _ = ShowWindowAsync(h, SW_HIDE);
+unsafe extern "system" fn on_show(hook: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+    let (active, pid) = WATCH.get();
+    if obj != 0 || child != 0 || h.is_invalid() || active == 0 || active != hook.0 as isize || !STATE.get().hidden() {
+        return;
+    }
+    hide_bar(h, pid);
+}
+
+// 窗口可能在事件入队后被销毁并复用。只处理属于当前 Explorer 的真实任务栏。
+fn hide_bar(h: HWND, pid: u32) {
+    unsafe {
+        let mut actual = 0;
+        if pid != 0
+            && GetWindowThreadProcessId(h, Some(&mut actual)) != 0
+            && actual == pid
+            && IsWindowVisible(h).as_bool()
+            && is_bar(h)
+            && STATE.get().hidden()
+        {
+            if !ShowWindowAsync(h, SW_HIDE).as_bool() {
+                // 刷新时再核对，不能在事件回调中同步等待 Explorer。
+                VERIFY.set(1);
+            }
+        }
     }
 }
 
-fn watch(main: HWND) {
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(main, Some(&mut pid)) };
+fn watch(pid: u32) {
     let (hook, cur) = WATCH.get();
     if pid == 0 || (pid == cur && hook != 0) {
         return;
@@ -127,11 +148,6 @@ fn main_bar() -> Option<(HWND, u32)> {
 /// The validated Explorer taskbar and its shell-owner PID.
 pub fn explorer_taskbar() -> Option<(HWND, u32)> {
     main_bar()
-}
-
-/// The real Explorer taskbar owner, excluding our temporary notification-area host.
-pub fn explorer_pid() -> Option<u32> {
-    explorer_taskbar().map(|(_, pid)| pid)
 }
 
 /// SHAppBarMessage discovers its own receiver, independently of APPBARDATA.hWnd.
@@ -195,10 +211,32 @@ pub fn recover() {
     }
 }
 pub fn hide() {
+    if let Some(bar) = main_bar() {
+        ensure_hidden(bar, true);
+    }
+}
+
+fn next_verification(recreated: bool, hidden: bool, same_pid: bool, checks: u8) -> Option<u8> {
+    if recreated || !hidden || !same_pid {
+        Some(3)
+    } else {
+        checks.checked_sub(1)
+    }
+}
+
+pub(crate) fn ensure_hidden((main, pid): (HWND, u32), recreated: bool) {
     if RETRY_AFTER.get().is_some_and(|t| t > std::time::Instant::now()) {
         return;
     }
-    let Some((main, pid)) = main_bar() else { return };
+    let verify = next_verification(recreated, STATE.get().hidden(), WATCH.get().1 == pid, VERIFY.get());
+    let windows = bars(main, pid);
+    if verify.is_none() && !windows.iter().any(|&h| unsafe { IsWindowVisible(h) }.as_bool()) {
+        if WATCH.get().0 == 0 {
+            watch(pid);
+        }
+        return;
+    }
+    VERIFY.set(verify.unwrap_or(0));
     unsafe {
         let mut d = data(main, 0);
         let Some(state) = checked_message(ABM_GETSTATE, &mut d) else { return };
@@ -219,36 +257,27 @@ pub fn hide() {
                 }
             }
         }
-        // autohide so the taskbar stops reserving space, then hide it outright. Only send the state when it
-        // differs: every ABM_SETSTATE makes Explorer re-show the bar a moment later.
+        // 先订阅再更改状态。开机时 Explorer 可能在 ABM_SETSTATE 和第一次隐藏之间把窗口重新显示。
+        watch(pid);
+        // 重复设置相同状态本身会使任务栏闪现。
         if state & ABS_AUTOHIDE == 0 {
             let mut d = data(main, state | ABS_AUTOHIDE);
-            appbar_message(ABM_SETSTATE, &mut d);
-        }
-        // async: a busy Explorer must not stall the dock's refresh, which calls this through keep_hidden
-        for b in bars(main, pid) {
-            let _ = ShowWindowAsync(b, SW_HIDE);
+            if appbar_message(ABM_SETSTATE, &mut d) == 0 && verify == Some(3) {
+                // 仅在本次接管开始时报告。若 Explorer 一直拒绝，耗尽复核次数后不再空转。
+                crate::platform::report_error("taskbar auto-hide", "Explorer rejected application bar state");
+            }
         }
     }
-    watch(main);
+    for bar in windows {
+        hide_bar(bar, pid);
+    }
 }
 
-/// Explorer re-shows the taskbar after restarts or display changes.
+/// 离开全屏时不打断已开始的任务栏恢复。
 pub fn keep_hidden() {
     if STATE.get().hidden() {
-        ensure_hidden();
-    }
-}
-pub fn ensure_hidden() {
-    if !STATE.get().hidden() {
-        hide();
-        return;
-    }
-    if let Some((main, pid)) = main_bar() {
-        if WATCH.get().1 != pid || bars(main, pid).into_iter().any(|b| unsafe { IsWindowVisible(b) }.as_bool()) {
-            hide();
-        } else if WATCH.get().0 == 0 {
-            watch(main);
+        if let Some(bar) = main_bar() {
+            ensure_hidden(bar, false);
         }
     }
 }
@@ -270,6 +299,7 @@ pub(crate) fn retry_restore() {
 fn restore_bits(bits: isize) {
     // 先停止事件回调的隐藏操作，避免 Explorer 显示任务栏时被重入的 on_show 立即撤销。
     STATE.set(Visibility::Restoring(bits));
+    VERIFY.set(0);
     RETRY_AFTER.set(None);
     unwatch();
     let Some((main, pid)) = main_bar() else { return };
@@ -294,6 +324,17 @@ fn restore_bits(bits: isize) {
             }
         }
     }
+}
+
+#[test]
+fn hidden_taskbar_is_rechecked_after_same_pid_recreation_without_idle_appbar_calls() {
+    assert_eq!(next_verification(true, true, true, 0), Some(3));
+    assert_eq!(next_verification(false, false, true, 0), Some(3));
+    assert_eq!(next_verification(false, true, false, 0), Some(3));
+    for check in 1..=3 {
+        assert_eq!(next_verification(false, true, true, check), Some(check - 1));
+    }
+    assert_eq!(next_verification(false, true, true, 0), None);
 }
 
 #[test]

@@ -105,9 +105,7 @@ impl Dock {
                     self.drawn.clear();
                     self.wake();
                 }
-                if self.main_dock() && self.cfg.hide_taskbar {
-                    taskbar::ensure_hidden();
-                }
+
                 if !self.hidden {
                     crate::ensure_no_activate(self.hwnd);
                     self.refresh(false);

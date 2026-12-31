@@ -41,6 +41,9 @@ impl App {
                 }
                 if primary && matches!(de, DockEv::DisplaySettled) {
                     desktop_slide::cancel();
+                    if self.dock.cfg.hide_taskbar {
+                        taskbar::hide();
+                    }
                     self.dock.handle(de);
                     gfx::forget_desktop();
                     flyout::forget_backdrop();
@@ -63,9 +66,15 @@ impl App {
                     if !self.dock.cfg.hide_taskbar {
                         taskbar::retry_restore();
                     }
-                    if let Some(pid) = taskbar::explorer_pid() {
-                        if self.explorer_pid != Some(pid) {
-                            self.explorer_pid = Some(pid);
+                    // 复用本轮的 Shell 身份查询。Explorer 进程不换 PID 也可能重建主任务栏。
+                    let bar = taskbar::explorer_taskbar();
+                    let recreated = self.explorer_bar != bar;
+                    self.explorer_bar = bar;
+                    if let Some(bar) = bar {
+                        if self.dock.cfg.hide_taskbar {
+                            taskbar::ensure_hidden(bar, recreated);
+                        }
+                        if recreated {
                             if let Some(g) = &mut self.genie {
                                 g.handle(genie::GenieEv::Display);
                             }
