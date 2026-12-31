@@ -1,4 +1,4 @@
-MacDock V1.0.0  |  Windows x64  |  Yuniuy Public Fork
+MacDock V1.0.1  |  Windows x64  |  Yuniuy Public Fork
 https://github.com/Yuniuy/MacDock
 ==================================================
 
@@ -10,7 +10,7 @@ Stopped and disabled are different service states. If no media session is detect
 play a track and check again before considering any system changes.
 
 SECURITY
-V1.0.0 is unsigned. Smart App Control may block launch.
+V1.0.1 is unsigned. Smart App Control may block launch.
 Keep protection on. If blocked, stop, leave quarantined files alone and wait for a verified signed build.
 Inspect Properties > Digital Signatures. ZIP SHA-256 alone does not establish publisher identity.
 Report the Windows build, filename, hash and exact message with personal paths redacted.
@@ -43,7 +43,7 @@ FIRST RUN
    check "Open Dock at Login".
 
 SOFTWARE UPDATES
-Go to Settings → General → Check for updates. V49.8 users can upgrade directly. For earlier versions, use the full ZIP. V1.0.0 enables checks for new configurations and preserves saved choices. Toggle Automatically check GitHub for updates in Settings → General. Download and installation each require confirmation. When enabled, MacDock checks GitHub for a stable release about a minute after startup and every six hours. Select View update to read the notes, then choose Download. After the SHA-256 check, select Install and restart.
+Go to Settings → General → Check for updates. Users of V49.8 and V1.0.0 can upgrade directly. For earlier versions, use the full ZIP. V1.0.1 enables checks for new configurations and preserves saved choices. Toggle Automatically check GitHub for updates in Settings → General. Download and installation each require confirmation. When enabled, MacDock checks GitHub for a stable release about a minute after startup and every six hours. Select View update to read the notes, then choose Download. After the SHA-256 check, select Install and restart.
 Keep the scripts and fonts folders. The updater uses Windows PowerShell.
 
 STAGE MANAGER (OFF BY DEFAULT)
@@ -142,6 +142,6 @@ QUIT & RESTORE TASKBAR
   and delete the extracted folder. Local settings and notes live in
   %APPDATA%\MacDock-Preview-V2 — back up or remove as desired.
 
-Based on GodrezJr2/MacDock 0.8.4. V1.0.0 is this independent fork's release
+Based on GodrezJr2/MacDock 0.8.4. V1.0.1 is this independent fork's release
 number. Code license: LICENSE (MIT). Licenses for Inter, Plate Display, Plate
 Text, and Source Han Sans are included in the fonts folder.

@@ -17,7 +17,7 @@ use windows::Win32::{
 mod signed;
 
 // Public fork tags are independent of the upstream Cargo package version.
-pub const VERSION: &str = "v1.0.0";
+pub const VERSION: &str = "v1.0.1";
 #[cfg(any(test, not(feature = "signed-updater")))]
 const HELPER: &str = concat!(
     include_str!("update/package.ps1"),

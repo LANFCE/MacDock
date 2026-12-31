@@ -1,6 +1,6 @@
 [English](README.md) | **简体中文**
 
-# MacDock 1.0.0 · Windows 11 桌面程序坞
+# MacDock 1.0.1 · Windows 11 桌面程序坞
 
 ![Windows 11](https://img.shields.io/badge/Windows-11%20x64-0078D4?logo=windows11&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-Native-CE422B?logo=rust&logoColor=white)
@@ -10,7 +10,7 @@
 
 把鼠标沿着程序坞扫过去，图标会依次抬起。下雪时，再扫一次就能把玻璃边缘的积雪推开。
 
-**[下载 Windows 11 x64 便携版 · V1.0.0](https://github.com/Yuniuy/MacDock/releases/download/v1.0.0/MacDock-V1.0.0-Windows-x64.zip)**　·　[版本说明与校验值](https://github.com/Yuniuy/MacDock/releases/tag/v1.0.0)　·　[中文使用说明](docs/quick-start.zh-CN.txt)　·　[问题反馈 (Issues)](https://github.com/Yuniuy/MacDock/issues)
+**[下载 Windows 11 x64 便携版 · V1.0.1](https://github.com/Yuniuy/MacDock/releases/download/v1.0.1/MacDock-V1.0.1-Windows-x64.zip)**　·　[版本说明与校验值](https://github.com/Yuniuy/MacDock/releases/tag/v1.0.1)　·　[中文使用说明](docs/quick-start.zh-CN.txt)　·　[问题反馈 (Issues)](https://github.com/Yuniuy/MacDock/issues)
 
 下载上面的 ZIP，右键选择「全部解压」，保留 `fonts` 文件夹，双击 **`macdock.exe`**。GitHub 绿色 Code 按钮下载的是源代码。想单独调某个应用的大小或换图，双击包里的 **`IconTool.exe`**。
 
@@ -20,15 +20,19 @@
 
 ![MacDock 1.0.0](docs/macdock-1.0.0.png)
 
-[观看 71 秒宣传片](https://github.com/Yuniuy/MacDock/releases/download/v1.0.0/MacDock-1.0.0.mp4) · [完整更新日志](docs/release-v2.zh-CN.md)
+[观看 71 秒宣传片](https://github.com/Yuniuy/MacDock/releases/download/v1.0.0/MacDock-1.0.0.mp4) · [完整更新日志](docs/release-v1.0.1.md)
 
 ### Windows 11 智能应用控制与签名
 
-公开版 **v1.0.0** 的 `macdock.exe`、`IconTool.exe` 和两份随包 PowerShell 脚本均未签名。智能应用控制可能因无法确认可信度而阻止运行。SHA-256 只能核对下载内容，不能证明发布者身份。若 Windows 阻止运行，请保留系统防护、暂停使用被拦截的文件，记录提示原文、文件名、版本和哈希。若报告威胁，请在保护历史记录核对检测名称，勿恢复或放行。等待经验证的签名版本。反馈前遮盖用户名和路径。
+公开版 **v1.0.1** 的 `macdock.exe`、`IconTool.exe` 和两份随包 PowerShell 脚本均未签名。智能应用控制可能因无法确认可信度而阻止运行。SHA-256 只能核对下载内容，不能证明发布者身份。若 Windows 阻止运行，请保留系统防护、暂停使用被拦截的文件，记录提示原文、文件名、版本和哈希。若报告威胁，请在保护历史记录核对检测名称，勿恢复或放行。等待经验证的签名版本。反馈前遮盖用户名和路径。
 
 [签名政策与排查步骤](docs/code-signing.md) · [微软智能应用控制说明](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
 
-## 1.0.0 更新
+## 1.0.1 更新
+
+自动隐藏时，鼠标移向播放按钮不再触发收起。改善久置后第一次最小化、台前调度切换、未读红点和显示桌面后的组件恢复。再次点击回收站时，优先复用已识别的窗口。
+
+### 1.0.0 更新
 
 双屏分别识别全屏窗口，在一块屏幕看视频时可继续使用另一块屏幕的台前调度。顶栏可自动隐藏，也可显示秒钟和音乐控制。改进中文输入与便笺草稿恢复。频繁预览后的卡顿仍在 [#43](https://github.com/Yuniuy/MacDock/issues/43) 跟踪。
 
@@ -44,7 +48,7 @@
 
 恢复窗口时避免重复发送还原指令，减少最大化窗口恢复后变成小窗口的情况。感谢 @permanlin 反馈 [Chrome 问题 #2](https://github.com/Yuniuy/MacDock/issues/2)。
 
-打开「设置 → 通用 → 立即检查更新」。V49.8 可直接升级，更早版本请手动安装完整 ZIP。V1.0.0 为新配置默认开启检查，保留已有选择。可在「设置 → 通用 → 自动从 GitHub 检查更新」随时开关。下载和安装均需确认。开启后，MacDock 在启动约一分钟后及此后每六小时向 GitHub 查询正式版本。点击「查看更新」阅读说明，选择「下载更新」，通过 SHA-256 校验后再点击「安装并重启」。
+打开「设置 → 通用 → 立即检查更新」。V49.8 和 V1.0.0 可直接升级，更早版本请手动安装完整 ZIP。V1.0.1 为新配置默认开启检查，保留已有选择。可在「设置 → 通用 → 自动从 GitHub 检查更新」随时开关。下载和安装均需确认。开启后，MacDock 在启动约一分钟后及此后每六小时向 GitHub 查询正式版本。点击「查看更新」阅读说明，选择「下载更新」，通过 SHA-256 校验后再点击「安装并重启」。
 
 [更新说明与升级方式](docs/release-v49.7.1.md)
 
@@ -78,7 +82,7 @@
 - 完善中文界面和常用软件适配，支持从程序坞唤回已收进托盘的微信。
 - 调整多显示器下的程序坞布局，优化图标缓存与动画渲染。
 
-**V1.0.0** 是本分支的发布编号，Rust 包版本沿用上游的 0.8.4。本版面向 Windows 11 x64，使用 Rust、Win32 和 Direct3D 11。
+**V1.0.1** 是本分支的发布编号，Rust 包版本沿用上游的 0.8.4。本版面向 Windows 11 x64，使用 Rust、Win32 和 Direct3D 11。
 
 欢迎试用、反馈问题和参与改进。如果你转载本项目或制作介绍视频，希望你能附上[本分支的 GitHub 地址](https://github.com/Yuniuy/MacDock)，方便读者找到对应版本。
 
