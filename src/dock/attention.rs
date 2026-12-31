@@ -123,125 +123,6 @@ impl Item {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pin(path: &str) -> Item {
-        let mut item = Item::new(format!("pin:{path}"), "fixture".into(), None, 1.);
-        item.exe = Some(path.into());
-        item
-    }
-
-    fn window(pid: u32, h: isize) -> AppWindow {
-        AppWindow {
-            hwnd: HWND(h as _),
-            pid,
-            exe: None,
-            aumid: None,
-            window_aumid: None,
-            profile_directory: None,
-            relaunch: None,
-            title: String::new(),
-        }
-    }
-
-    #[test]
-    fn chat_badge_requires_exact_client_or_a_unique_known_id() {
-        let mut apps = [pin(r"D:\WX\Weixin.exe"), pin(r"C:\Apps\qq.exe"), pin(r"C:\Apps\QQMusic.exe")];
-        for id in [r"d:\wx\WEIXIN.exe", "Tencent.WeChat", "Weixin", "Tencent.Weixin_a1b2!App"] {
-            assert_eq!(toast_target(&apps, id), Some(0));
-        }
-        assert_eq!(toast_target(&apps, "Tencent.QQNT"), Some(1));
-        for unrelated in
-            ["WeixinShare_x!WeixinShare", "QQExtension_f!QQExtension.Menu", "QQMusic", "Tencent.WXWork", "QQUpdate", ""]
-        {
-            assert_eq!(toast_target(&apps, unrelated), None);
-        }
-        apps[2] = pin(r"D:\QQ\qq.exe");
-        assert_eq!(toast_target(&apps, "QQ"), None);
-        assert_eq!(toast_target(&apps, r"c:\apps\QQ.EXE"), Some(1));
-    }
-
-    #[test]
-    fn exact_window_beats_shared_process_and_does_not_cross_profiles() {
-        let mut a = pin("Browser.exe");
-        let mut w = window(42, 10);
-        w.aumid = Some("browser".into());
-        w.window_aumid = Some("browser.p1".into());
-        a.profile_directory = Some("Default".into());
-        a.wins.push(w);
-        let mut b = pin("Browser.exe");
-        b.wins.push(window(42, 11));
-        let apps = [a, b];
-        assert_eq!(toast_target(&apps, "browser.P1"), Some(0));
-        assert_eq!(toast_target(&apps, "browser"), None);
-        assert_eq!(flash_target(&apps, HWND(90 as _), HWND(10 as _), 42, || panic!()), Some(0));
-        assert_eq!(flash_target(&apps, HWND(80 as _), HWND(80 as _), 42, || panic!()), None);
-        assert_eq!(flash_target(&apps, HWND(10 as _), HWND(10 as _), 54, || (None, None)), None);
-    }
-
-    #[test]
-    #[ignore = "isolated Dock and synthetic notification records"]
-    fn chat_alert_stream_live() {
-        let h = create_window();
-        let mut cfg = Config::default();
-        cfg.hide_taskbar = false;
-        cfg.auto_hide = false;
-        cfg.hide_maximized = true;
-        cfg.badges = true;
-        cfg.reduce_motion = true;
-        let mut d = Dock::new(h, cfg, Display::primary());
-        d.maximized = true;
-        d.seen = Some(badges::Seen::load());
-        d.items = vec![pin(r"D:\Apps\Weixin.exe"), pin(r"D:\Apps\QQ.exe")];
-        d.update_badges();
-        let t = badges::now_filetime() + 100;
-        d.toasts = Arc::new(vec![("Tencent.QQ".into(), t), ("Tencent.Weixin".into(), t)]);
-        let before = Instant::now();
-        d.update_badges();
-        assert!(d.peek_until > before);
-        assert!(d.items.iter().all(|i| i.attention_pending && !i.attention && i.badge == 1));
-        d.items[0].acknowledge();
-        d.update_badges();
-        assert!(!d.items[0].attention_pending);
-        d.cfg.reduce_motion = false;
-        d.toasts = Arc::new(vec![("Tencent.QQ".into(), t), ("Tencent.Weixin".into(), t + 1)]);
-        d.update_badges();
-        assert!(d.items[0].attention_pending && d.items[0].attention);
-        d.seen.as_ref().unwrap().borrow_mut().mark("Tencent.Weixin", t + 1);
-        d.update_badges();
-        assert_eq!(d.items[0].badge, 0);
-        assert_eq!(d.items[1].badge, 1);
-        d.fullscreen = true;
-        d.peek_until = Instant::now();
-        let before = d.peek_until;
-        d.peek(10.);
-        assert_eq!(d.peek_until, before);
-        unsafe {
-            DestroyWindow(h).unwrap();
-        }
-    }
-
-    #[test]
-    fn tray_only_flash_survives_empty_window_list_until_acknowledged() {
-        let mut apps = [pin(r"C:\Q\QQ.exe")];
-        let none = HWND::default();
-        let h = HWND(123 as _);
-        assert_eq!(flash_target(&apps, h, h, 17, || (Some(r"c:\q\qq.exe".into()), None)), Some(0));
-        assert_eq!(flash_target(&apps, h, h, 0, || panic!()), None);
-        assert_eq!(flash_target(&apps, h, h, 41, || (Some(r"D:\Q\QQ.exe".into()), None)), None);
-        let app = &mut apps[0];
-        assert!(app.alert(Instant::now(), false, true));
-        assert!(!app.attention_expired(none, none));
-        assert!(app.attention_pending && !app.attention);
-        app.acknowledge();
-        assert!(!app.attention_pending);
-        app.leaving = true;
-        assert!(app.attention_expired(none, none));
-    }
-}
-
 impl Dock {
     // -------------------------------------------------------------- badges
 
@@ -381,5 +262,124 @@ impl Dock {
         }
         self.peek(ATTENTION_CYCLE * 5.0);
         self.wake();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pin(path: &str) -> Item {
+        let mut item = Item::new(format!("pin:{path}"), "fixture".into(), None, 1.);
+        item.exe = Some(path.into());
+        item
+    }
+
+    fn window(pid: u32, h: isize) -> AppWindow {
+        AppWindow {
+            hwnd: HWND(h as _),
+            pid,
+            exe: None,
+            aumid: None,
+            window_aumid: None,
+            profile_directory: None,
+            relaunch: None,
+            title: String::new(),
+        }
+    }
+
+    #[test]
+    fn chat_badge_requires_exact_client_or_a_unique_known_id() {
+        let mut apps = [pin(r"D:\WX\Weixin.exe"), pin(r"C:\Apps\qq.exe"), pin(r"C:\Apps\QQMusic.exe")];
+        for id in [r"d:\wx\WEIXIN.exe", "Tencent.WeChat", "Weixin", "Tencent.Weixin_a1b2!App"] {
+            assert_eq!(toast_target(&apps, id), Some(0));
+        }
+        assert_eq!(toast_target(&apps, "Tencent.QQNT"), Some(1));
+        for unrelated in
+            ["WeixinShare_x!WeixinShare", "QQExtension_f!QQExtension.Menu", "QQMusic", "Tencent.WXWork", "QQUpdate", ""]
+        {
+            assert_eq!(toast_target(&apps, unrelated), None);
+        }
+        apps[2] = pin(r"D:\QQ\qq.exe");
+        assert_eq!(toast_target(&apps, "QQ"), None);
+        assert_eq!(toast_target(&apps, r"c:\apps\QQ.EXE"), Some(1));
+    }
+
+    #[test]
+    fn exact_window_beats_shared_process_and_does_not_cross_profiles() {
+        let mut a = pin("Browser.exe");
+        let mut w = window(42, 10);
+        w.aumid = Some("browser".into());
+        w.window_aumid = Some("browser.p1".into());
+        a.profile_directory = Some("Default".into());
+        a.wins.push(w);
+        let mut b = pin("Browser.exe");
+        b.wins.push(window(42, 11));
+        let apps = [a, b];
+        assert_eq!(toast_target(&apps, "browser.P1"), Some(0));
+        assert_eq!(toast_target(&apps, "browser"), None);
+        assert_eq!(flash_target(&apps, HWND(90 as _), HWND(10 as _), 42, || panic!()), Some(0));
+        assert_eq!(flash_target(&apps, HWND(80 as _), HWND(80 as _), 42, || panic!()), None);
+        assert_eq!(flash_target(&apps, HWND(10 as _), HWND(10 as _), 54, || (None, None)), None);
+    }
+
+    #[test]
+    #[ignore = "isolated Dock and synthetic notification records"]
+    fn chat_alert_stream_live() {
+        let h = create_window();
+        let mut cfg = Config::default();
+        cfg.hide_taskbar = false;
+        cfg.auto_hide = false;
+        cfg.hide_maximized = true;
+        cfg.badges = true;
+        cfg.reduce_motion = true;
+        let mut d = Dock::new(h, cfg, Display::primary());
+        d.maximized = true;
+        d.seen = Some(badges::Seen::load());
+        d.items = vec![pin(r"D:\Apps\Weixin.exe"), pin(r"D:\Apps\QQ.exe")];
+        d.update_badges();
+        let t = badges::now_filetime() + 100;
+        d.toasts = Arc::new(vec![("Tencent.QQ".into(), t), ("Tencent.Weixin".into(), t)]);
+        let before = Instant::now();
+        d.update_badges();
+        assert!(d.peek_until > before);
+        assert!(d.items.iter().all(|i| i.attention_pending && !i.attention && i.badge == 1));
+        d.items[0].acknowledge();
+        d.update_badges();
+        assert!(!d.items[0].attention_pending);
+        d.cfg.reduce_motion = false;
+        d.toasts = Arc::new(vec![("Tencent.QQ".into(), t), ("Tencent.Weixin".into(), t + 1)]);
+        d.update_badges();
+        assert!(d.items[0].attention_pending && d.items[0].attention);
+        d.seen.as_ref().unwrap().borrow_mut().mark("Tencent.Weixin", t + 1);
+        d.update_badges();
+        assert_eq!(d.items[0].badge, 0);
+        assert_eq!(d.items[1].badge, 1);
+        d.fullscreen = true;
+        d.peek_until = Instant::now();
+        let before = d.peek_until;
+        d.peek(10.);
+        assert_eq!(d.peek_until, before);
+        unsafe {
+            DestroyWindow(h).unwrap();
+        }
+    }
+
+    #[test]
+    fn tray_only_flash_survives_empty_window_list_until_acknowledged() {
+        let mut apps = [pin(r"C:\Q\QQ.exe")];
+        let none = HWND::default();
+        let h = HWND(123 as _);
+        assert_eq!(flash_target(&apps, h, h, 17, || (Some(r"c:\q\qq.exe".into()), None)), Some(0));
+        assert_eq!(flash_target(&apps, h, h, 0, || panic!()), None);
+        assert_eq!(flash_target(&apps, h, h, 41, || (Some(r"D:\Q\QQ.exe".into()), None)), None);
+        let app = &mut apps[0];
+        assert!(app.alert(Instant::now(), false, true));
+        assert!(!app.attention_expired(none, none));
+        assert!(app.attention_pending && !app.attention);
+        app.acknowledge();
+        assert!(!app.attention_pending);
+        app.leaving = true;
+        assert!(app.attention_expired(none, none));
     }
 }

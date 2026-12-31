@@ -79,17 +79,18 @@ unsafe extern "system" fn on_show(hook: HWINEVENTHOOK, _: u32, h: HWND, obj: i32
 fn hide_bar(h: HWND, pid: u32) {
     unsafe {
         let mut actual = 0;
-        if pid != 0
-            && GetWindowThreadProcessId(h, Some(&mut actual)) != 0
-            && actual == pid
-            && IsWindowVisible(h).as_bool()
-            && is_bar(h)
-            && STATE.get().hidden()
+        if pid == 0
+            || GetWindowThreadProcessId(h, Some(&mut actual)) == 0
+            || actual != pid
+            || !IsWindowVisible(h).as_bool()
+            || !is_bar(h)
+            || !STATE.get().hidden()
         {
-            if !ShowWindowAsync(h, SW_HIDE).as_bool() {
-                // 刷新时再核对，不能在事件回调中同步等待 Explorer。
-                VERIFY.set(1);
-            }
+            return;
+        }
+        if !ShowWindowAsync(h, SW_HIDE).as_bool() {
+            // 刷新时再核对，不能在事件回调中同步等待 Explorer。
+            VERIFY.set(1);
         }
     }
 }

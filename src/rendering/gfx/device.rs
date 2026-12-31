@@ -91,28 +91,6 @@ pub(crate) fn d3d() -> Option<Device> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn cancelled_device_cannot_resurrect_or_block_ui() {
-        let (tx, rx) = sync_channel(1);
-        D3D.with(|s| s.replace(AnimationDevice::Creating(rx)));
-        assert!(d3d_pending());
-        release_idle_device();
-        assert!(tx.send(None).is_err());
-        assert!(!d3d_pending());
-        D3D.with(|s| s.replace(AnimationDevice::Deferred));
-        assert!(d3d().is_none(), "never start a synchronous second creation");
-        release_idle_device();
-        let (tx, rx) = sync_channel(1);
-        drop(tx);
-        let mut state = AnimationDevice::Creating(rx);
-        assert!(!pending(&mut state));
-        assert!(matches!(state, AnimationDevice::Failed));
-    }
-}
-
 /// A new D3D11 device with BGRA support and multithread protection on, for whoever must not share `d3d()`.
 pub(crate) fn new_d3d() -> Option<(
     windows::Win32::Graphics::Direct3D11::ID3D11Device,
@@ -144,4 +122,26 @@ pub(crate) fn new_d3d() -> Option<(
         let _ = unsafe { mt.SetMultithreadProtected(true) };
     }
     Some((dev, ctx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cancelled_device_cannot_resurrect_or_block_ui() {
+        let (tx, rx) = sync_channel(1);
+        D3D.with(|s| s.replace(AnimationDevice::Creating(rx)));
+        assert!(d3d_pending());
+        release_idle_device();
+        assert!(tx.send(None).is_err());
+        assert!(!d3d_pending());
+        D3D.with(|s| s.replace(AnimationDevice::Deferred));
+        assert!(d3d().is_none(), "never start a synchronous second creation");
+        release_idle_device();
+        let (tx, rx) = sync_channel(1);
+        drop(tx);
+        let mut state = AnimationDevice::Creating(rx);
+        assert!(!pending(&mut state));
+        assert!(matches!(state, AnimationDevice::Failed));
+    }
 }
