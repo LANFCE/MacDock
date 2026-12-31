@@ -224,7 +224,7 @@ impl Dock {
                     if let Some(session) = crate::wechat::find(&l, self.items[i].exe.as_deref()) {
                         return Some(Act::RecallWeChat(session));
                     }
-                    shell::launch(&l);
+                    shell::launch_checked(&l, self.items[i].recent_launch());
                 }
             }
             Do::NewWindow => self.open_new_window(i),

@@ -457,44 +457,91 @@ fn launch_classification_handles_multibyte_shortcuts() {
 }
 
 pub fn launch(target: &str) {
-    unsafe {
-        let open = wide("open");
-        if is_shell(target) {
-            let (exe, arg) = (wide("explorer.exe"), wide(target));
-            ShellExecuteW(
-                HWND::default(),
-                PCWSTR(open.as_ptr()),
-                PCWSTR(exe.as_ptr()),
-                PCWSTR(arg.as_ptr()),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            );
-        } else {
-            // a file type with no app behind it (.json on a stock Windows 10) makes ShellExecute stall ~30 s
-            // and then fail silently, so such a file goes straight to Notepad
-            if std::path::Path::new(target).is_file() && !has_handler(target) {
-                let (exe, arg) = (wide("notepad.exe"), wide(&format!("\"{target}\"")));
-                ShellExecuteW(
-                    HWND::default(),
-                    PCWSTR(open.as_ptr()),
-                    PCWSTR(exe.as_ptr()),
-                    PCWSTR(arg.as_ptr()),
-                    PCWSTR::null(),
-                    SW_SHOWNORMAL,
-                );
-                return;
-            }
-            let t = wide(target);
-            ShellExecuteW(
-                HWND::default(),
-                PCWSTR(open.as_ptr()),
-                PCWSTR(t.as_ptr()),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            );
-        }
+    launch_checked(target, false);
+}
+
+/// 桌面程序的 AppsFolder 名可能就是本机 EXE 路径。仅处理“最近使用”已经展示的目标，
+/// 不从不相关的元数据推导另一个命令，不解析参数，也不绕过商店别名或浏览器配置快捷方式。
+fn recent_executable(target: &str) -> Option<(&str, &str)> {
+    const APPS: &str = "shell:AppsFolder\\";
+    let path = if target.get(..APPS.len()).is_some_and(|s| eq_ic(s, APPS)) { &target[APPS.len()..] } else { target };
+    let bytes = path.as_bytes();
+    if bytes.len() < 4
+        || !bytes[0].is_ascii_alphabetic()
+        || bytes[1] != b':'
+        || !matches!(bytes[2], b'\\' | b'/')
+        || path[2..].contains([':', '"', '\0', '\n', '\r'])
+    {
+        return None;
     }
+    let exe = std::path::Path::new(path);
+    if !exe.extension()?.eq_ignore_ascii_case("exe")
+        || exe.components().any(|c| c.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+    {
+        return None;
+    }
+    Some((path, exe.parent()?.to_str()?))
+}
+
+fn launch_succeeded(code: isize) -> bool {
+    code > 32
+}
+
+pub(crate) fn launch_checked(target: &str, recent: bool) -> bool {
+    let direct = if recent { recent_executable(target) } else { None };
+    let (file, args, dir) = if let Some((path, cwd)) = direct {
+        (wide(path), None, Some(wide(cwd)))
+    } else if is_shell(target) {
+        (wide("explorer.exe"), Some(wide(target)), None)
+    } else if std::path::Path::new(target).is_file() && !has_handler(target) {
+        // 未关联的文件在旧版 Windows 上可能阻塞约 30 秒，保留原有的记事本回退。
+        (wide("notepad.exe"), Some(wide(&format!("\"{target}\""))), None)
+    } else {
+        (wide(target), None, None)
+    };
+    let open = wide("open");
+    // ShellExecuteW 同步读取这些以 NUL 结尾的参数。返回值是状态码，无需 CloseHandle。
+    let status = unsafe {
+        ShellExecuteW(
+            HWND::default(),
+            PCWSTR(open.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            args.as_ref().map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr())),
+            dir.as_ref().map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr())),
+            SW_SHOWNORMAL,
+        )
+    }
+    .0 as isize;
+    if !launch_succeeded(status) {
+        crate::platform::report_error("ShellExecuteW", status);
+        return false;
+    }
+    true
+}
+
+#[test]
+fn recents_reopen_from_the_local_program_directory_only() {
+    let exe = r"D:\向日葵\AweSun\AweSun.exe";
+    for spec in [exe.to_owned(), format!(r"shell:AppsFolder\{exe}")] {
+        assert_eq!(recent_executable(&spec), Some((exe, r"D:\向日葵\AweSun")));
+    }
+    for spec in [
+        r"shell:AppsFolder\Package_abc!App",
+        r"shell:AppsFolder\Chrome.Default",
+        r"C:\Users\Public\Browser.lnk",
+        r"\\host\app.exe",
+        r"C:\WindowsApps\Package\app.exe",
+        r"C:\test.exe --help",
+        r"test.exe",
+        r"D:\路径\file.txt",
+        r"C:\f.txt:app.exe",
+        "",
+    ] {
+        assert_eq!(recent_executable(spec), None, "{spec}");
+    }
+    assert!(!launch_succeeded(0));
+    assert!(!launch_succeeded(32));
+    assert!(launch_succeeded(33));
 }
 
 /// Whether the file's type has an app registered to open it.

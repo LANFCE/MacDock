@@ -1,6 +1,23 @@
 //! 应用启动、同一应用内的窗口选择和固定项操作。
 use super::*;
 
+impl Item {
+    pub(super) fn retain_click_targets(&mut self) {
+        // 关窗和下一轮刷新之间也能点击图标。丢弃已经销毁或换了进程的句柄，
+        // 保留台前调度停放的窗口和正在参与最小化/还原的窗口。
+        self.wins.retain(|w| {
+            w.pid != 0
+                && shell::window_pid(w.hwnd) == w.pid
+                && (unsafe { IsWindowVisible(w.hwnd).as_bool() || IsIconic(w.hwnd).as_bool() }
+                    || crate::stage::parked(w.hwnd))
+        });
+    }
+
+    pub(super) fn recent_launch(&self) -> bool {
+        !self.running() && self.key.starts_with("run:") && self.profile_directory.is_none()
+    }
+}
+
 impl Dock {
     /// Another window of the app (middle click, Shift+click, "New Window" in its menu): its own new-window
     /// switch, the relaunch command its window names, or simply started again (shell::new_window). An app that
@@ -26,8 +43,11 @@ impl Dock {
     /// Explorer and never gets a window of its own, so it hops once.
     fn launch_item(&mut self, i: usize) -> bool {
         let it = &mut self.items[i];
-        let Some(l) = it.launch.clone() else { return false };
-        shell::launch(&l);
+        let Some(l) = it.launch.as_deref() else { return false };
+        if !shell::launch_checked(l, it.recent_launch()) {
+            it.launching = false;
+            return false;
+        }
         if it.folder {
             if self.cfg.launch_bounce {
                 it.bounce_t = 0.001;
@@ -66,6 +86,7 @@ impl Dock {
             self.batteries_menu(i);
             return None;
         }
+        it.retain_click_targets();
         if it.launch.as_deref() == Some(APPS_ITEM) {
             return Some(Act::OpenLaunchpad);
         }
@@ -108,7 +129,7 @@ impl Dock {
             // the app is in front and has more windows: the click goes to the next one, round and round (one
             // that is minimized comes out of the icon); "Minimize All" is in the menu
             if self.cfg.click_cycles && it.wins.len() >= 2 {
-                let alive = |h: isize| unsafe { IsWindow(HWND(h as *mut _)) }.as_bool();
+                let alive = |h: isize| it.wins.iter().any(|w| w.hwnd.0 as isize == h);
                 if let Some(next) = next_in_ring(&it.ring, fg.0 as isize, alive).map(|h| HWND(h as *mut _)) {
                     if unsafe { IsIconic(next) }.as_bool() {
                         return Some(Act::Restore { front: next, minimized: vec![next] });

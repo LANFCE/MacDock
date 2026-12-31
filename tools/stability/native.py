@@ -38,6 +38,7 @@ GROUPS = {
         "live_glass_retracts_and_rearms_on_all_edges",
         "maximize_autohide_live",
         "drag_regions_live",
+        "stale_click_targets_live",
         "quick_window_cycle",
     ),
     "animation": (

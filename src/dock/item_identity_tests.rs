@@ -29,6 +29,40 @@ fn window(aumid: Option<&str>, exe: Option<&str>) -> AppWindow {
 }
 
 #[test]
+#[ignore = "isolated native Dock identity and hidden-window checks"]
+fn stale_click_targets_live() {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    crate::platform::require_fixture_desktop();
+    let mut recent = item("run:sample", None, Some(r"C:\Test\Sample.exe"));
+    assert!(recent.recent_launch());
+    assert!(!item("pin:sample", None, None).recent_launch());
+    assert!(!item("run:brave-work", None, None).recent_launch());
+    let host = super::create_window();
+    let push = |it: &mut Item, pid| {
+        let mut w = window(None, None);
+        w.hwnd = host;
+        w.pid = pid;
+        it.wins.push(w);
+    };
+    let me = std::process::id();
+    unsafe {
+        let _ = ShowWindow(host, SW_SHOWNOACTIVATE);
+        push(&mut recent, me);
+        push(&mut recent, me.wrapping_add(1));
+        recent.retain_click_targets();
+        assert_eq!(recent.wins.len(), 1);
+        assert!(!recent.recent_launch());
+        let _ = ShowWindow(host, SW_HIDE);
+        recent.retain_click_targets();
+        assert!(recent.recent_launch());
+        push(&mut recent, me);
+        DestroyWindow(host).unwrap();
+        recent.retain_click_targets();
+        assert!(recent.wins.is_empty());
+    }
+}
+
+#[test]
 #[ignore = "isolated native Dock sorting"]
 fn drag_regions_live() {
     use super::{create_window, Config, DestroyWindow, Display, Dock};
