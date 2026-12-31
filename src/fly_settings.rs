@@ -41,6 +41,8 @@ pub enum Key {
     RightDesktop,RightOverview,RightSnip,RightLock,
     DockStatus,
     DockMusic,
+    DockIceGlass,
+    DockIceRefract,
     MenuBarIme,
     MenuBarOpacity,
     WinSpotlight,
@@ -134,6 +136,10 @@ pub fn apply(c: &mut Config, k: Key, v: f64) -> bool {
         Key::MenuBarOpacity => {
             let n = v.round().clamp(0., 100.) as u8;
             return std::mem::replace(&mut c.menu_bar_opacity, n) != n;
+        }
+        Key::DockIceRefract => {
+            let n = v.round().clamp(0., 300.) as u16;
+            return std::mem::replace(&mut c.dock_ice_refract, n) != n;
         }
         Key::GlassStyle=>{
             let Some(&next)=MATERIALS.get(v as usize) else{return false};
@@ -257,6 +263,7 @@ pub fn apply(c: &mut Config, k: Key, v: f64) -> bool {
         Key::HideTaskbar => Some(&mut c.hide_taskbar),
         Key::DockStatus=>Some(&mut c.dock_status),
         Key::DockMusic=>Some(&mut c.dock_music),
+        Key::DockIceGlass=>Some(&mut c.dock_ice_glass),
         Key::MenuBarIme=>Some(&mut c.menu_bar_ime),
         Key::MenuBar => Some(&mut c.menu_bar),
         Key::Widgets => Some(&mut c.desktop_widgets),
@@ -474,7 +481,14 @@ fn pane_groups(p: usize, c: &Config) -> Vec<(&'static str, Vec<Row>)> {
             S(RightSnip,"Take screenshot"),S(RightLock,"Lock computer"),
         ])),
         4=>{
-            v.push(("Appearance",vec![Row::Choice(GlassStyle,"Style",&["Native","Clarity","Frosted","Crystal","Minimal"])]));
+            let mut app = vec![
+                Row::Choice(GlassStyle,"Style",&["Native","Clarity","Frosted","Crystal","Minimal"]),
+                S(DockIceGlass,"Ice crystal liquid glass (classic frost when off)"),
+            ];
+            if c.dock_ice_glass {
+                app.push(Row::Slider(DockIceRefract,"Ice refraction strength",0.,300.));
+            }
+            v.push(("Appearance",app));
             v.push(("",OPTICS.into_iter().zip(["Transparency","Background blur","Refraction","Edge highlights","Pointer light"]).map(|(k,label)|Row::Slider(k,label,0.,100.)).collect()));
         }
         _ => {
@@ -556,6 +570,7 @@ impl Settings {
             Key::MagnifySpeed | Key::HideSpeed => format!("{v:.2}×"),
             k if OPTICS.contains(&k)=>format!("{v:.0}%"),
             Key::MenuBarOpacity=>format!("{v:.0}%"),
+            Key::DockIceRefract=>format!("{v:.0}% ({:.1}×)", v / 100.0),
             Key::DockTintStrength => format!("{:.0}%", v * 100.0),
             _ => String::new(),
         }
@@ -567,6 +582,7 @@ impl Settings {
         if k==Key::DockGap{return Some(config::DOCK_GAP);}
         if OPTICS.contains(&k){return Some((0.,100.));}
         if k==Key::MenuBarOpacity{return Some((0.,100.));}
+        if k==Key::DockIceRefract{return Some((0.,300.));}
         let mut every = Config::default();
         (every.dock_tint, every.seasonal) = ("color".into(), "on".into());
         (every.menu_bar, every.ai_usage, every.app_switcher, every.genie) = (true, true, true, true);
@@ -791,6 +807,7 @@ fn value_of(c: &Config, k: Key) -> f64 {
     match k {
         Key::WindowsLogo=>b(c.windows_logo),
         Key::MenuBarOpacity=>c.menu_bar_opacity as f64,
+        Key::DockIceRefract=>c.dock_ice_refract as f64,
         Key::GlassStyle=>MATERIALS.iter().position(|x|*x==c.glass).unwrap_or(5) as f64,
         Key::Transmission|Key::Blur|Key::Refraction|Key::Highlight|Key::Glow=>c.glass[OPTICS.iter().position(|&x|x==k).unwrap()] as f64,
         Key::IconSize => c.icon_size,
@@ -828,6 +845,7 @@ fn value_of(c: &Config, k: Key) -> f64 {
         Key::HideTaskbar => b(c.hide_taskbar),
         Key::DockStatus=>b(c.dock_status),
         Key::DockMusic=>b(c.dock_music),
+        Key::DockIceGlass=>b(c.dock_ice_glass),
         Key::MenuBarIme=>b(c.menu_bar_ime),
         Key::MenuBar => b(c.menu_bar),
         Key::Widgets => b(c.desktop_widgets),
@@ -861,7 +879,7 @@ fn note_h(ui: &Ui, s: &str, w: f32) -> f32 {
     lines.len() as f32 * ui.line_h(11.5, 400) + 16.0
 }
 
-const ALL: [Key; 67] = [Key::DockStatus, Key::DockMusic, Key::MenuBarIme, Key::MenuBarOpacity,
+const ALL: [Key; 69] = [Key::DockStatus, Key::DockMusic, Key::DockIceGlass, Key::DockIceRefract, Key::MenuBarIme, Key::MenuBarOpacity,
     Key::RightDesktop,Key::RightOverview,Key::RightSnip,Key::RightLock,
     Key::WindowsLogo,Key::GlassStyle,Key::Transmission,Key::Blur,Key::Refraction,Key::Highlight,Key::Glow,
     Key::StageSidebar,
@@ -1428,7 +1446,7 @@ mod tests {
         let mut c=Config::default();
         c.stage_manager=true; c.menu_bar=true; c.ai_usage=true; c.app_switcher=true;
         let mut seen=Vec::new();
-        for (page,count) in [14,10,3,6,0,4].into_iter().enumerate(){
+        for (page,count) in [14,10,3,6,1,4].into_iter().enumerate(){
             let before=seen.len();
             for (_,rows) in pane_groups(page,&c){
                 for row in rows{
@@ -1446,7 +1464,7 @@ mod tests {
             }
             assert_eq!(seen.len()-before,count);
         }
-        assert_eq!(seen.len(),37); // Win is now a segmented choice.
+        assert_eq!(seen.len(),38); // Win is now a segmented choice.
         for key in [Key::Stage,Key::MenuBar,Key::AiUsage,Key::Switcher]{
             apply(&mut c,key,0.);
         }

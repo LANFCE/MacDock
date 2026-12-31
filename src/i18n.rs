@@ -648,6 +648,8 @@ fn zh(s: &str) -> Option<&'static str> {
         "Show music controls on the left" => "显示左侧音乐播放器",
         "Show input method in menu bar" => "在菜单栏显示输入法状态",
         "Menu bar opacity" => "菜单栏不透明度",
+        "Ice crystal liquid glass (classic frost when off)" => "冰块液态玻璃（关闭为经典磨砂）",
+        "Ice refraction strength" => "冰块折射强度",
         "Show Downloads stack" => "显示下载文件堆栈",
         "Icons on rounded tiles" => "使用圆角图标底板",
         "Notification badges" => "通知角标",

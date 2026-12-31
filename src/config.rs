@@ -51,6 +51,8 @@ pub struct Config {
     pub win_fullscreen: bool,
     pub dock_status:bool,
     pub dock_music: bool,
+    pub dock_ice_glass: bool,
+    pub dock_ice_refract: u16,
     pub menu_bar_ime: bool,
     pub right_actions:[bool;4],
     /// Alt+Space opens Spotlight. On by default as it always was; off leaves the key to launchers such as Flow Launcher.
@@ -355,6 +357,8 @@ impl Default for Config {
             win_launchpad:false,win_fullscreen:false,
             dock_status:false,
             dock_music: true,
+            dock_ice_glass: false,
+            dock_ice_refract: 240,
             menu_bar_ime: true,
             right_actions:[true;4],
             spotlight_hotkey: true, // as it has always been; Flow Launcher and the like can ask for the key off
@@ -515,6 +519,7 @@ impl Config {
         b("HideTaskbar", &mut c.hide_taskbar);
         b("DockStatus",&mut c.dock_status);
         b("DockMusic", &mut c.dock_music);
+        b("DockIceGlass", &mut c.dock_ice_glass);
         b("MenuBarIme", &mut c.menu_bar_ime);
         b("MenuBar", &mut c.menu_bar);
         b("Genie", &mut c.genie);
@@ -633,6 +638,9 @@ impl Config {
         if let Some(x) = v.remove("MenuBarOpacity").and_then(|x| x.as_u64()) {
             c.menu_bar_opacity = x.min(100) as u8;
         }
+        if let Some(x) = v.remove("DockIceRefract").and_then(|x| x.as_u64()) {
+            c.dock_ice_refract = x.min(300) as u16;
+        }
         if let Some(size)=v.remove("DockSize").and_then(|v|v.as_f64()){c.icon_size=size.clamp(16.,128.);}
         if let Some(Ok(levels))=v.remove("GlassLevels").map(serde_json::from_value::<[u8;5]>){
             c.glass=levels.map(|x|x.min(100));
@@ -731,6 +739,8 @@ impl Config {
         m.insert("DockPosition".into(), json!(self.dock_position));
         m.insert("MenuBarSolidWhenMaximized".into(), json!(self.menu_bar_solid));
         m.insert("DockMusic".into(), json!(self.dock_music));
+        m.insert("DockIceGlass".into(), json!(self.dock_ice_glass));
+        m.insert("DockIceRefract".into(), json!(self.dock_ice_refract));
         m.insert("MenuBarIme".into(), json!(self.menu_bar_ime));
         m.insert("MenuBarOpacity".into(), json!(self.menu_bar_opacity));
         Value::Object(m)
