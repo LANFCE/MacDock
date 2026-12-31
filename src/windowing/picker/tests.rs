@@ -31,6 +31,104 @@ fn a_picker_thread_that_ends_leaves_no_stale_handle() {
     assert!(!running());
 }
 
+/// #43：在同一进程真正走预览面板的抓底图、排版、缩略图登记、切换和释放。
+/// 私有桌面只有本测试创建的窗口，绝不采集当前用户的桌面。
+#[test]
+#[ignore = "isolated desktop only, repeated live picker previews"]
+fn picker_repeated_hosts_live() {
+    crate::platform::require_fixture_desktop();
+    use windows::Win32::Graphics::Dwm::DwmFlush;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, GetGuiResources, GetProcessHandleCount, GR_GDIOBJECTS, GR_USEROBJECTS,
+    };
+
+    struct Host(HWND);
+    impl Drop for Host {
+        fn drop(&mut self) {
+            // SAFETY: 全部窗口由本测试线程创建，在最后一个预览面板释放后销毁。
+            let _ = unsafe { DestroyWindow(self.0) };
+        }
+    }
+    fn host(x: i32) -> Host {
+        // SAFETY: STATIC 为系统类，无回调、无外部窗口，未传递任何借用数据。
+        unsafe {
+            let h = Host(
+                CreateWindowExW(
+                    WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                    w!("STATIC"),
+                    w!("Picker test"),
+                    WS_POPUP,
+                    x,
+                    50,
+                    360,
+                    200,
+                    HWND::default(),
+                    HMENU::default(),
+                    GetModuleHandleW(None).unwrap(),
+                    None,
+                )
+                .unwrap(),
+            );
+            let mut layer = Surface::new(360, 200).unwrap();
+            layer.pixmap().fill(Color::from_rgba8(73, 120, 155, 255));
+            assert!(layer.try_present(h.0, x, 50, 255));
+            let _ = ShowWindow(h.0, SW_SHOWNOACTIVATE);
+            h
+        }
+    }
+    fn resources() -> [u32; 3] {
+        // SAFETY: 只读本进程计数，伪句柄不跨线程传递，也不需要关闭。
+        unsafe {
+            DwmFlush().unwrap();
+            let p = GetCurrentProcess();
+            let mut handles = 0;
+            GetProcessHandleCount(p, &mut handles).unwrap();
+            [handles, GetGuiResources(p, GR_GDIOBJECTS), GetGuiResources(p, GR_USEROBJECTS)]
+        }
+    }
+    let (one, two, panel) = (host(30), host(420), host(60));
+    let mut view = picker(2, 1.);
+    view.hwnd = panel.0;
+    view.finish();
+    let per_round = if cfg!(debug_assertions) { 6 } else { 64 };
+    let mut warm = [0; 3];
+    for round in 0..8 {
+        for step in 0..per_round {
+            let order = if step % 2 == 0 { [one.0, two.0] } else { [two.0, one.0] };
+            view.start(Request {
+                key: "test".into(),
+                wins: order.into_iter().map(|h| (h.0 as isize, std::process::id(), "Preview".into())).collect(),
+                icon: None,
+                anchor: icon_at(900),
+                monitor: MON,
+                scale: 1.,
+                motion: false,
+                dock: 0,
+                side: 0,
+            });
+            assert_eq!(view.cells.len(), 2);
+            assert!(view.cells.iter().all(|c| matches!(c.picture, Picture::Live(..))));
+            assert!(view.drawn && view.surface.is_some() && view.thumbs_at.is_some());
+            // 交替覆盖“未关闭就切换应用”和“完整关闭后重新打开”。
+            if step % 2 == 1 {
+                view.close();
+                assert!(view.cells.is_empty() && view.thumbs_at.is_none());
+                assert!(view.surface.is_none() && view.glass.is_none() && view.under.is_none());
+            }
+        }
+        let now = resources();
+        println!("PICKER cycles={} handles={} gdi={} user={}", (round + 1) * per_round, now[0], now[1], now[2]);
+        if round == 0 {
+            warm = now;
+        } else {
+            assert!(
+                now[0] <= warm[0] + 8 && now[1] <= warm[1] + 2 && now[2] <= warm[2] + 2,
+                "resource growth across rounds {warm:?} -> {now:?}"
+            );
+        }
+    }
+}
+
 const MON: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1200 };
 
 fn icon_at(x: i32) -> RECT {

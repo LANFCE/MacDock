@@ -59,7 +59,7 @@ GROUPS = {
     ),
     "tray-accounting": ("native_tray_pixels_live",),
     "settings-layout": ("stage_preview_switch_fits_with_the_widget_editor",),
-    "overview": ("preview_hosts_live",),
+    "overview": ("preview_hosts_live", "picker_repeated_hosts_live"),
     "stage-input": ("capture_ownership_live",),
     "stage": (
         "stage_live",
