@@ -1527,7 +1527,8 @@ impl Dock {
             self.panels.widths.get_or_insert(old.right_actions.map(|v|v as u8 as f32));
             self.control_press=None; self.drawn.clear();self.wake();
         }
-        if old.glass!=self.cfg.glass || old.dock_ice_refract!=self.cfg.dock_ice_refract {self.behind=None; self.glass_layer=None; self.backdrop_gen=self.backdrop_gen.wrapping_add(1); self.drawn.clear(); self.wake();}
+        if old.glass!=self.cfg.glass {self.behind=None; self.glass_layer=None; self.backdrop_gen=self.backdrop_gen.wrapping_add(1); self.drawn.clear(); self.wake();}
+        if old.dock_ice_refract!=self.cfg.dock_ice_refract {self.glass_layer=None; self.drawn.clear(); self.wake();}
         if old.dock_ice_glass!=self.cfg.dock_ice_glass {
             self.load_frost();
             self.behind=None; self.glass_layer=None; self.backdrop_gen=self.backdrop_gen.wrapping_add(1); self.drawn.clear(); self.wake();
