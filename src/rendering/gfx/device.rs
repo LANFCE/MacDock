@@ -7,6 +7,7 @@ type Device = (ID3D11Device, ID3D11DeviceContext);
 
 enum AnimationDevice {
     Cold,
+    Deferred,
     Creating(Receiver<Option<Device>>),
     Ready(Device),
     Failed,
@@ -27,7 +28,13 @@ pub(crate) fn prepare_d3d() {
     use std::sync::atomic::{AtomicBool, Ordering};
     static CREATING: AtomicBool = AtomicBool::new(false);
     D3D.with_borrow_mut(|state| {
-        if !matches!(state, AnimationDevice::Cold) || CREATING.swap(true, Ordering::AcqRel) {
+        if !matches!(state, AnimationDevice::Cold | AnimationDevice::Deferred) {
+            return;
+        }
+        // 切屏或暂停会丢弃接收端。上一代线程尚未结束时，下一帧再试，
+        // 避免 UI 线程转入同步创建，或反复建线程抢占驱动。
+        if CREATING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            *state = AnimationDevice::Deferred;
             return;
         }
         let (tx, rx) = sync_channel(1);
@@ -42,13 +49,14 @@ pub(crate) fn prepare_d3d() {
         {
             *state = AnimationDevice::Creating(rx);
         } else {
+            *state = AnimationDevice::Failed;
             CREATING.store(false, Ordering::Release);
         }
     });
 }
 
 fn pending(state: &mut AnimationDevice) -> bool {
-    let AnimationDevice::Creating(rx) = state else { return false };
+    let AnimationDevice::Creating(rx) = state else { return matches!(state, AnimationDevice::Deferred) };
     *state = match rx.try_recv() {
         Ok(Some(device)) => AnimationDevice::Ready(device),
         Ok(None) | Err(TryRecvError::Disconnected) => AnimationDevice::Failed,
@@ -58,6 +66,9 @@ fn pending(state: &mut AnimationDevice) -> bool {
 }
 
 pub(crate) fn d3d_pending() -> bool {
+    if D3D.with_borrow(|s| matches!(s, AnimationDevice::Deferred)) {
+        prepare_d3d();
+    }
     D3D.with_borrow_mut(pending)
 }
 
@@ -91,6 +102,9 @@ mod tests {
         release_idle_device();
         assert!(tx.send(None).is_err());
         assert!(!d3d_pending());
+        D3D.with(|s| s.replace(AnimationDevice::Deferred));
+        assert!(d3d().is_none(), "never start a synchronous second creation");
+        release_idle_device();
         let (tx, rx) = sync_channel(1);
         drop(tx);
         let mut state = AnimationDevice::Creating(rx);

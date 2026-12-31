@@ -43,6 +43,7 @@ impl Genie {
     // Avoid retrying inside a gesture or repeatedly loading a broken driver.
     pub(super) fn defer_gpu_retry(&mut self) {
         self.retry_gpu_at = Some(Instant::now() + Duration::from_secs(60));
+        self.warmed_at = None;
         crate::gfx::release_idle_device();
     }
 
@@ -277,6 +278,7 @@ impl Genie {
         }
         self.gpu = None;
         self.gpu_tried = false;
+        self.warmed_at = None;
         crate::gfx::release_idle_device();
     }
 

@@ -46,6 +46,19 @@ const WM_CAPTION_READY: u32 = WM_APP + 10;
 const TIMER_PRIME: usize = 5;
 const WM_DEVICE_WAKE: u32 = WM_APP + 12;
 const DEVICE_IDLE_MS: u32 = 45_000;
+const DEVICE_KEEP: Duration = Duration::from_secs(120);
+
+fn device_expired(idle_ms: u32, since_hint: Duration, since_overlay: Duration) -> bool {
+    idle_ms >= DEVICE_IDLE_MS || (since_hint >= DEVICE_KEEP && since_overlay >= DEVICE_KEEP)
+}
+
+/// 窗口过程只在指针刚进入 Dock 时提交提示，不在每次移动时发事件。
+pub(crate) fn dock_entered() {
+    if OVERLAY.load(Ordering::Relaxed) != 0 {
+        push(Ev::Genie(GenieEv::DeviceWake));
+    }
+}
+
 static DEVICE_ASLEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod input;
 pub(crate) use input::stage_edge;
@@ -377,6 +390,7 @@ pub struct Genie {
     minimizes: std::collections::VecDeque<WaitingMinimize>,
     restores: std::collections::VecDeque<WaitingRestore>,
     last_overlay: Instant,
+    warmed_at: Option<Instant>,
     heap_cooled: bool,
     heap_pass: Option<Instant>,
     hwnd: HWND,
@@ -428,6 +442,7 @@ impl Genie {
             minimizes: Default::default(),
             restores: Default::default(),
             last_overlay: Instant::now(),
+            warmed_at: None,
             heap_cooled: false,
             heap_pass: None,
             group: None,
@@ -469,9 +484,10 @@ impl Genie {
         }
     }
 
-    fn warm_device(&self) {
+    fn warm_device(&mut self) {
         if !self.paused && !self.gpu_tried && self.retry_gpu_at.is_none() {
             DEVICE_ASLEEP.store(false, Ordering::Release);
+            self.warmed_at = Some(Instant::now());
             crate::gfx::prepare_d3d();
         }
     }
@@ -581,9 +597,16 @@ impl Genie {
                         self.gpu_tried = false;
                         self.gpu_area = None;
                     }
-                    // 大缓冲在动画结束时已经释放。交互间隔内只保留设备，
-                    // 真实闲置后由第一条鼠标移动唤醒，键盘操作走既有计时器。
-                    if idle_ms >= DEVICE_IDLE_MS && !DEVICE_ASLEEP.swap(true, Ordering::AcqRel) {
+                    // 打字或浏览网页不应让预热设备常驻。持续操作时仅由 Dock、
+                    // 标题栏或动画本身重新预热，真实闲置后也响应首次鼠标移动。
+                    if idle_ms >= DEVICE_IDLE_MS {
+                        DEVICE_ASLEEP.store(true, Ordering::Release);
+                    }
+                    if self
+                        .warmed_at
+                        .is_some_and(|at| device_expired(idle_ms, at.elapsed(), self.last_overlay.elapsed()))
+                    {
+                        self.warmed_at = None;
                         crate::gfx::release_idle_device();
                     }
                     // Keep the current foreground and recent full-resolution frames. Cold
@@ -720,7 +743,10 @@ impl Genie {
             }
             GenieEv::DeviceWake => self.warm_device(),
             GenieEv::Timer(TIMER_PRIME) => self.clear_prime(),
-            GenieEv::Near(x, y) => self.prime_caption(x, y),
+            GenieEv::Near(x, y) => {
+                self.warm_device();
+                self.prime_caption(x, y);
+            }
             GenieEv::CaptionReady => self.stage_caption(),
             GenieEv::Timer(_) => {}
             GenieEv::Captured(id) => self.captured(id),

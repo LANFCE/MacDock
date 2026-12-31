@@ -48,7 +48,7 @@ impl Genie {
             self.retry_gpu_at = None;
             self.gpu_tried = false;
         }
-        if DEVICE_ASLEEP.load(Ordering::Acquire) {
+        if self.warmed_at.is_none() {
             self.warm_device();
         }
         let front = items.last().unwrap();

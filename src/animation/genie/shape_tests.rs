@@ -1,4 +1,15 @@
 use super::*;
+
+#[test]
+fn reclaim_device_after_inactivity_even_while_typing() {
+    let recent = Duration::from_secs(8);
+    assert!(!device_expired(0, recent, DEVICE_KEEP));
+    assert!(!device_expired(0, DEVICE_KEEP, recent));
+    assert!(device_expired(0, DEVICE_KEEP, DEVICE_KEEP));
+    assert!(!device_expired(DEVICE_IDLE_MS - 1, recent, recent));
+    assert!(device_expired(DEVICE_IDLE_MS, recent, recent));
+}
+
 #[test]
 fn tight_overlay_contains_every_mesh_row() {
     let win = R { x: -1820., y: -34., w: 1442., h: 901. };

@@ -413,6 +413,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 };
                 let _ = TrackMouseEvent(&mut t);
                 TRACKING.set(h.0 as isize);
+                crate::genie::dock_entered();
             }
             ev(h, DockEv::Wake);
         }
