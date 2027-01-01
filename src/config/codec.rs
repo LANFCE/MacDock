@@ -119,6 +119,7 @@ impl Config {
         b("DockLiquidGlass", &mut c.live_glass);
         b("LiveGlass", &mut c.live_glass);
         b("LaunchBounce", &mut c.launch_bounce);
+        b("LaunchExpand", &mut c.launch_expand);
         b("BounceUntilOpened", &mut c.attention_repeat);
         b("WindowsLogo", &mut c.windows_logo);
         b("DockHidden", &mut c.dock_hidden);
@@ -282,6 +283,7 @@ impl Config {
             "ReduceMotion": self.reduce_motion,
             "LiveGlass": self.live_glass,
             "LaunchBounce": self.launch_bounce,
+            "LaunchExpand": self.launch_expand,
             "BounceUntilOpened": self.attention_repeat,
             "DockTint": self.dock_tint,
             "DockTintColor": self.dock_tint_color,

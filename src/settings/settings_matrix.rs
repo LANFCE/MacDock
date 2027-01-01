@@ -18,7 +18,7 @@ fn switches() -> Vec<Key> {
 fn every_visible_switch_pair_in_both_orders() {
     let keys = switches();
     let mut count = 0;
-    assert_eq!(keys.len(), 43);
+    assert_eq!(keys.len(), 44);
     let defaults = Config::default();
     for (i, &a) in keys.iter().enumerate() {
         for &b in &keys[i + 1..] {

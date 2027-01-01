@@ -109,6 +109,8 @@ pub struct Config {
     pub live_glass: bool,
     /// An app's icon bounces while it starts, as on macOS (#18: some want it still).
     pub launch_bounce: bool,
+    /// Play the DWM thumbnail "Dock expansion" overlay when an app window first opens.
+    pub launch_expand: bool,
     /// An app asking for attention (a new message) keeps bouncing until it is opened, instead of five times (#32).
     pub attention_repeat: bool,
     /// A colour laid over the dock's glass: "none" (clear, the default), "auto" (dark in Windows dark mode,
@@ -406,6 +408,7 @@ impl Default for Config {
             reduce_motion: false,
             live_glass: true,
             launch_bounce: true,
+            launch_expand: false,
             attention_repeat: false,
             dock_tint: "none".into(),
             dock_tint_color: "blue".into(),

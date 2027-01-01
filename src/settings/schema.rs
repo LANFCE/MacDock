@@ -60,6 +60,7 @@ pub enum Key {
     ReduceMotion,
     LiveGlass,
     LaunchBounce,
+    LaunchExpand,
     BounceUntilOpened,
     /// index into config::TINTS
     DockTint,
@@ -305,6 +306,7 @@ pub fn apply(c: &mut Config, k: Key, v: f64) -> bool {
         Key::ReduceMotion => Some(&mut c.reduce_motion),
         Key::LiveGlass => Some(&mut c.live_glass),
         Key::LaunchBounce => Some(&mut c.launch_bounce),
+        Key::LaunchExpand => Some(&mut c.launch_expand),
         Key::BounceUntilOpened => Some(&mut c.attention_repeat),
     };
     match flag {
@@ -337,6 +339,7 @@ pub fn reset_animations(c: &mut Config) {
     c.hide_speed = d.hide_speed;
     c.reduce_motion = d.reduce_motion;
     c.launch_bounce = d.launch_bounce;
+    c.launch_expand = d.launch_expand;
     c.attention_repeat = d.attention_repeat;
 }
 
@@ -428,6 +431,7 @@ pub(super) fn pane_groups(p: usize, c: &Config) -> Vec<(&'static str, Vec<Row>)>
                 vec![
                     S(Genie, "Animate minimize and restore"),
                     S(LaunchBounce, "Bounce icons while apps open"),
+                    S(LaunchExpand, "Expand windows from Dock on launch"),
                     S(ReduceMotion, "Reduce motion"),
                 ],
             ));
@@ -637,11 +641,12 @@ pub(super) fn value_of(c: &Config, k: Key) -> f64 {
         Key::ReduceMotion => b(c.reduce_motion),
         Key::LiveGlass => b(c.live_glass),
         Key::LaunchBounce => b(c.launch_bounce),
+        Key::LaunchExpand => b(c.launch_expand),
         Key::BounceUntilOpened => b(c.attention_repeat),
     }
 }
 
-pub(super) const ALL: [Key; 74] = [
+pub(super) const ALL: [Key; 75] = [
     Key::DockStatus,
     Key::DockIceGlass,
     Key::DockIceRefract,
@@ -697,6 +702,7 @@ pub(super) const ALL: [Key; 74] = [
     Key::Snow,
     Key::LiveGlass,
     Key::LaunchBounce,
+    Key::LaunchExpand,
     Key::BounceUntilOpened,
     Key::DockTint,
     Key::DockTintColor,

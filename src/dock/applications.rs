@@ -134,6 +134,7 @@ impl Dock {
                     && !self.hidden
                     && !self.fullscreen
                     && !self.cfg.reduce_motion
+                    && self.cfg.launch_expand
                 {
                     if let Some(it) = self
                         .items
@@ -374,6 +375,7 @@ impl Dock {
             {
                 if !initial
                     && !self.cfg.reduce_motion
+                    && self.cfg.launch_expand
                     && !self.hidden
                     && !self.fullscreen
                     && it.wins.len() > it.wins_at_launch

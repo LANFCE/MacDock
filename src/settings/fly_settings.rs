@@ -641,7 +641,7 @@ mod tests {
         c.ai_usage = true;
         c.app_switcher = true;
         let mut seen = Vec::new();
-        for (page, count) in [13, 12, 4, 6, 1, 7].into_iter().enumerate() {
+        for (page, count) in [14, 12, 4, 6, 1, 7].into_iter().enumerate() {
             let before = seen.len();
             for (_, rows) in pane_groups(page, &c) {
                 for row in rows {
@@ -659,7 +659,7 @@ mod tests {
             }
             assert_eq!(seen.len() - before, count);
         }
-        assert_eq!(seen.len(), 43); // Win is now a segmented choice.
+        assert_eq!(seen.len(), 44); // Win is now a segmented choice.
         for key in [Key::Stage, Key::MenuBar, Key::AiUsage, Key::Switcher] {
             apply(&mut c, key, 0.);
         }
