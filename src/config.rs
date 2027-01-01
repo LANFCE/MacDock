@@ -24,6 +24,7 @@ pub struct Config {
     pub dock_position: String,
     pub hide_taskbar: bool,
     pub menu_bar: bool,
+    pub menu_bar_opacity: u8,
     pub genie: bool,
     /// Put every app icon on a macOS-style squircle tile.
     pub icon_tiles: bool,
@@ -59,6 +60,9 @@ pub struct Config {
     pub win_fullscreen: bool,
     pub dock_status: bool,
     pub music_controls: bool,
+    pub dock_ice_glass: bool,
+    pub dock_ice_refract: u16,
+    pub menu_bar_ime: bool,
     pub right_actions: [bool; 4],
     /// Alt+Space opens Spotlight. On by default as it always was; off leaves the key to launchers such as Flow Launcher.
     pub spotlight_hotkey: bool,
@@ -353,6 +357,7 @@ impl Default for Config {
             dock_position: "bottom".into(),
             hide_taskbar: true,
             menu_bar: true,
+            menu_bar_opacity: 22,
             genie: true,
             icon_tiles: false,
             auto_hide: false,
@@ -373,6 +378,9 @@ impl Default for Config {
             win_fullscreen: false,
             dock_status: false,
             music_controls: true,
+            dock_ice_glass: false,
+            dock_ice_refract: 240,
+            menu_bar_ime: true,
             right_actions: [true; 4],
             spotlight_hotkey: true, // as it has always been; Flow Launcher and the like can ask for the key off
             seasonal: "auto".into(),

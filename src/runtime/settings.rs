@@ -207,16 +207,22 @@ impl App {
                         }
                         self.update_fullscreen();
                     }
+                    Key::MenuBarOpacity => {
+                        if let Some(b) = self.bar.as_mut() {
+                            b.set_opacity(c.menu_bar_opacity);
+                        }
+                    }
                     Key::ReduceMotion => {
                         widgets::reduce_motion(c.reduce_motion);
                         if let Some(b) = self.bar.as_mut() {
                             b.set_reduce_motion(c.reduce_motion);
                         }
                     }
-                    Key::BatteryPct | Key::AiUsage | Key::TrayIcons => {
+                    Key::BatteryPct | Key::AiUsage | Key::TrayIcons | Key::MenuBarIme => {
                         let (o, on) = match k {
                             Key::BatteryPct => (menubar::BarOpt::BatteryPercent, c.battery_percent),
                             Key::AiUsage => (menubar::BarOpt::AiUsage, c.ai_usage),
+                            Key::MenuBarIme => (menubar::BarOpt::Ime, c.menu_bar_ime),
                             _ => (menubar::BarOpt::TrayIcons, c.tray_icons),
                         };
                         if let Some(b) = self.bar.as_mut() {

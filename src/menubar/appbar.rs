@@ -5,7 +5,7 @@ use windows::Win32::UI::Shell::{ABE_TOP, ABM_NEW, ABM_REMOVE, APPBARDATA};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::status::clock_text;
-use super::{MenuBar, CB_APPBAR, H, TIMER_TICK};
+use super::{MenuBar, CB_APPBAR, H, TIMER_IME, TIMER_TICK};
 
 pub(super) const TIMER_EDGE: usize = 6;
 
@@ -170,8 +170,12 @@ impl MenuBar {
             if on {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
                 let _ = KillTimer(self.hwnd, TIMER_TICK);
+                let _ = KillTimer(self.hwnd, TIMER_IME);
             } else {
                 SetTimer(self.hwnd, TIMER_TICK, 1000, None);
+                if self.ime_on {
+                    SetTimer(self.hwnd, TIMER_IME, 250, None);
+                }
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 self.tick();
                 self.dirty = true;

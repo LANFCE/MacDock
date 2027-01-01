@@ -74,7 +74,10 @@ impl Config {
         };
         b("HideTaskbar", &mut c.hide_taskbar);
         b("DockStatus", &mut c.dock_status);
+        b("DockMusic", &mut c.music_controls);
         b("MusicControls", &mut c.music_controls);
+        b("DockIceGlass", &mut c.dock_ice_glass);
+        b("MenuBarIme", &mut c.menu_bar_ime);
         b("MenuBar", &mut c.menu_bar);
         b("Genie", &mut c.genie);
         b("IconTiles", &mut c.icon_tiles);
@@ -201,6 +204,12 @@ impl Config {
             c.dock_gap = x.round().clamp(DOCK_GAP.0, DOCK_GAP.1);
         }
         v.remove("FullscreenReveal");
+        if let Some(x) = v.remove("MenuBarOpacity").and_then(|x| x.as_u64()) {
+            c.menu_bar_opacity = x.min(100) as u8;
+        }
+        if let Some(x) = v.remove("DockIceRefract").and_then(|x| x.as_u64()) {
+            c.dock_ice_refract = x.min(300) as u16;
+        }
         if let Some(size) = v.remove("DockSize").and_then(|v| v.as_f64()) {
             c.icon_size = size.clamp(16., 128.);
         }
@@ -296,6 +305,10 @@ impl Config {
         m.insert("BarAutoHide".into(), json!(self.bar_auto_hide));
         m.insert("ClockSeconds".into(), json!(self.clock_seconds));
         m.insert("MusicControls".into(), json!(self.music_controls));
+        m.insert("DockIceGlass".into(), json!(self.dock_ice_glass));
+        m.insert("DockIceRefract".into(), json!(self.dock_ice_refract));
+        m.insert("MenuBarIme".into(), json!(self.menu_bar_ime));
+        m.insert("MenuBarOpacity".into(), json!(self.menu_bar_opacity));
         m.insert("DockPosition".into(), json!(self.dock_position));
         m.insert("MenuBarSolidWhenMaximized".into(), json!(self.menu_bar_solid));
         Value::Object(m)

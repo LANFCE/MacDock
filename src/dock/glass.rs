@@ -65,7 +65,9 @@ impl Dock {
             glass = crop;
             self.glass_map = (sx, sy, x as f32 * sx, y as f32 * sy);
         }
-        gfx::blur(&mut glass, 1.0);
+        if !self.cfg.dock_ice_glass {
+            gfx::blur(&mut glass, 1.0);
+        }
         self.glass = Some(glass);
         self.frost = frost;
         // Allocator addresses can be reused after a wallpaper change.

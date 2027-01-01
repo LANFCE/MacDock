@@ -40,6 +40,10 @@ pub enum Key {
     RightLock,
     DockStatus,
     MusicControls,
+    DockIceGlass,
+    DockIceRefract,
+    MenuBarIme,
+    MenuBarOpacity,
     WinSpotlight,
     /// Alt+Space opens Spotlight (main.rs registers the hotkey)
     SpotlightHotkey,
@@ -137,6 +141,14 @@ pub fn apply(c: &mut Config, k: Key, v: f64) -> bool {
     let before = (c.icon_size, c.magnify, c.genie_ms, c.magnify_speed, c.hide_delay_ms, c.hide_speed, c.dock_gap);
     let flag = match k {
         Key::WindowsLogo => Some(&mut c.windows_logo),
+        Key::MenuBarOpacity => {
+            let n = v.round().clamp(0., 100.) as u8;
+            return std::mem::replace(&mut c.menu_bar_opacity, n) != n;
+        }
+        Key::DockIceRefract => {
+            let n = v.round().clamp(0., 300.) as u16;
+            return std::mem::replace(&mut c.dock_ice_refract, n) != n;
+        }
         Key::GlassStyle => {
             let Some(&next) = MATERIALS.get(v as usize) else { return false };
             return std::mem::replace(&mut c.glass, next) != next;
@@ -264,6 +276,8 @@ pub fn apply(c: &mut Config, k: Key, v: f64) -> bool {
         Key::HideTaskbar => Some(&mut c.hide_taskbar),
         Key::DockStatus => Some(&mut c.dock_status),
         Key::MusicControls => Some(&mut c.music_controls),
+        Key::DockIceGlass => Some(&mut c.dock_ice_glass),
+        Key::MenuBarIme => Some(&mut c.menu_bar_ime),
         Key::MenuBar => Some(&mut c.menu_bar),
         Key::Widgets => Some(&mut c.desktop_widgets),
         Key::Switcher => Some(&mut c.app_switcher),
@@ -423,9 +437,11 @@ pub(super) fn pane_groups(p: usize, c: &Config) -> Vec<(&'static str, Vec<Row>)>
             if c.menu_bar {
                 bar.push(S(WindowsLogo, "Use Windows logo instead of Apple"));
                 bar.push(S(MenuBarFullscreen, "Keep menu bar over non-exclusive full screen"));
+                bar.push(Row::Slider(MenuBarOpacity, "Menu bar opacity", 0., 100.));
                 bar.push(S(BarAutoHide, "Automatically hide the menu bar"));
                 bar.push(S(ClockSeconds, "Show seconds"));
                 bar.push(S(BatteryPct, "Battery percentage"));
+                bar.push(S(MenuBarIme, "Show input method in menu bar"));
                 bar.push(S(TrayIcons, "Background apps button"));
             }
             bar.push(S(DockStatus, "Show Dock status when the menu bar is off"));
@@ -492,10 +508,14 @@ pub(super) fn pane_groups(p: usize, c: &Config) -> Vec<(&'static str, Vec<Row>)>
             ));
         }
         4 => {
-            v.push((
-                "Appearance",
-                vec![Row::Choice(GlassStyle, "Style", &["Native", "Clarity", "Frosted", "Crystal", "Minimal"])],
-            ));
+            let mut app = vec![
+                Row::Choice(GlassStyle, "Style", &["Native", "Clarity", "Frosted", "Crystal", "Minimal"]),
+                S(DockIceGlass, "Ice crystal liquid glass (classic frost when off)"),
+            ];
+            if c.dock_ice_glass {
+                app.push(Row::Slider(DockIceRefract, "Ice refraction strength", 0., 300.));
+            }
+            v.push(("Appearance", app));
             v.push((
                 "",
                 OPTICS
@@ -535,6 +555,8 @@ pub(super) fn value_of(c: &Config, k: Key) -> f64 {
     let b = |x: bool| if x { 1.0 } else { 0.0 };
     match k {
         Key::WindowsLogo => b(c.windows_logo),
+        Key::MenuBarOpacity => c.menu_bar_opacity as f64,
+        Key::DockIceRefract => c.dock_ice_refract as f64,
         Key::GlassStyle => MATERIALS.iter().position(|x| *x == c.glass).unwrap_or(5) as f64,
         Key::Transmission | Key::Blur | Key::Refraction | Key::Highlight | Key::Glow => {
             c.glass[OPTICS.iter().position(|&x| x == k).unwrap()] as f64
@@ -582,6 +604,8 @@ pub(super) fn value_of(c: &Config, k: Key) -> f64 {
         Key::HideTaskbar => b(c.hide_taskbar),
         Key::DockStatus => b(c.dock_status),
         Key::MusicControls => b(c.music_controls),
+        Key::DockIceGlass => b(c.dock_ice_glass),
+        Key::MenuBarIme => b(c.menu_bar_ime),
         Key::MenuBar => b(c.menu_bar),
         Key::Widgets => b(c.desktop_widgets),
         Key::Switcher => b(c.app_switcher),
@@ -617,8 +641,12 @@ pub(super) fn value_of(c: &Config, k: Key) -> f64 {
     }
 }
 
-pub(super) const ALL: [Key; 70] = [
+pub(super) const ALL: [Key; 74] = [
     Key::DockStatus,
+    Key::DockIceGlass,
+    Key::DockIceRefract,
+    Key::MenuBarIme,
+    Key::MenuBarOpacity,
     Key::RightDesktop,
     Key::RightOverview,
     Key::RightSnip,

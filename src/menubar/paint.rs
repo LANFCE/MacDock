@@ -5,8 +5,8 @@ use windows::Win32::UI::WindowsAndMessaging::KillTimer;
 
 use super::app_menu::bar_caption;
 use super::glyphs::{
-    draw_activity, draw_bang, draw_battery, draw_cc, draw_logo, draw_wifi, draw_wifi_slashed, draw_wired, white,
-    LOGO_WIDTH, NET_BANG,
+    draw_activity, draw_bang, draw_battery, draw_bell, draw_cc, draw_logo, draw_wifi, draw_wifi_slashed, draw_wired,
+    white, LOGO_WIDTH, NET_BANG,
 };
 use super::{BarLight, Item, MenuBar, Net, Slot, FONT_PX, GAP, GLYPH_PX, H, PAD_X, SIDE, TIMER_LIGHT};
 use crate::gfx::{self, Font, Surface};
@@ -47,6 +47,11 @@ impl MenuBar {
             Item::App => self.text_w(self.display_app_name(), self.font(600)),
             Item::Menu(m) => self.text_w(bar_caption(m), self.font(500)),
             Item::Chevron => 18.,
+            Item::Ime => {
+                let lbl = self.ime.label();
+                let tw = self.text_w(lbl, Font { face: gfx::ui_face(), px: (11.5 * self.dpi).round() as i32, weight: 600 });
+                (tw + 19.0).max(34.0)
+            }
             Item::Ai => 19.,
             Item::Battery => {
                 let t = self.battery_text();
@@ -66,6 +71,7 @@ impl MenuBar {
             Item::Search => self.text_w("\u{E721}", self.glyph_font(GLYPH_PX)),
             Item::Apps => 16.,
             Item::Cc => 19.0,
+            Item::Bell => 16.0,
             Item::Clock => self.text_w(&self.clock, self.font(500)),
         }
     }
@@ -86,13 +92,16 @@ impl MenuBar {
         if self.tray {
             right.push(Item::Chevron);
         }
+        if self.ime_on {
+            right.push(Item::Ime);
+        }
         if self.ai {
             right.push(Item::Ai);
         }
         if self.battery.is_some() {
             right.push(Item::Battery);
         }
-        right.extend([Item::Net, Item::Apps, Item::Search, Item::Cc, Item::Clock]);
+        right.extend([Item::Net, Item::Apps, Item::Search, Item::Cc, Item::Bell, Item::Clock]);
         let mut x = self.screen_w - SIDE;
         for it in right.into_iter().rev() {
             let w = self.content_w(it) + PAD_X * 2.0;
@@ -197,7 +206,6 @@ impl MenuBar {
             // 只有用户要求在真正的非独占全屏上常驻时才使用深色对比底。
             pm.fill(Color::from_rgba8(0x1E, 0x1C, 0x1C, 0xEB));
         } else {
-            let veil = 50u8.saturating_sub(gfx::material()[0]);
             let tone = if self.dark_text { 255 } else { 0 };
             if self.overlaps {
                 // 触边覆盖标题时用已有壁纸样本挡住底下的文字，不抓取应用画面。
@@ -210,7 +218,8 @@ impl MenuBar {
                     pm.draw_pixmap(0, 0, strip.as_ref(), &paint, transform, None);
                 }
             } else {
-                pm.fill(Color::from_rgba8(tone, tone, tone, 1 + veil * 2));
+                let alpha = (self.opacity as f32 / 100.0 * 255.0).round().clamp(1.0, 255.0) as u8;
+                pm.fill(Color::from_rgba8(tone, tone, tone, alpha));
             }
             if self.solid_mix > 0.0 {
                 // a maximized window under the bar: a solid bar fades in over it, dark or light by the system theme
@@ -263,6 +272,34 @@ impl MenuBar {
                             content.fill_path(&dot, &white(255), FillRule::Winding, Transform::identity(), None);
                         }
                     }
+                }
+                Item::Ime => {
+                    let lbl = self.ime.label();
+                    let (r, g, b) = self.ime.rgb();
+                    let f = Font { face: gfx::ui_face(), px: (11.5 * dpi as f64).round() as i32, weight: 600 };
+                    let pill_w = self.content_w(Item::Ime) as f32 * dpi;
+                    let pill_h = 18.0 * dpi;
+                    let py = mid - pill_h * 0.5;
+                    if let Some(p) = gfx::rrect(cx, py, pill_w, pill_h, 5.5 * dpi) {
+                        content.stroke_path(
+                            &p,
+                            &white(150),
+                            &Stroke { width: 1.1 * dpi, ..Default::default() },
+                            Transform::identity(),
+                            None,
+                        );
+                    }
+                    let dot_r = 2.8 * dpi;
+                    let dot_cx = cx + 6.5 * dpi;
+                    if let Some(dot) = PathBuilder::from_circle(dot_cx, mid, dot_r) {
+                        // Surface pixels are BGRA.
+                        let mut p = Paint { anti_alias: true, ..Default::default() };
+                        p.set_color_rgba8(b, g, r, 245);
+                        content.fill_path(&dot, &p, FillRule::Winding, Transform::identity(), None);
+                    }
+                    let tw = self.text_w(lbl, f) as f32 * dpi;
+                    let tx = cx + 11.5 * dpi + ((pill_w - 14.5 * dpi - tw).max(0.0)) * 0.5;
+                    self.draw_text(&mut content, lbl, f, tx, mid);
                 }
                 Item::Ai => draw_activity(&mut content, cx, mid, dpi, self.ai_pct, self.ai_active),
                 Item::Battery => {
@@ -333,6 +370,7 @@ impl MenuBar {
                     }
                 }
                 Item::Cc => draw_cc(&mut content, cx, mid, dpi),
+                Item::Bell => draw_bell(&mut content, cx, mid, dpi, self.notif_dot),
                 Item::Clock => self.draw_text(&mut content, &self.clock, self.font(500), cx, mid),
             }
         }

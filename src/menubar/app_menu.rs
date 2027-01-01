@@ -371,7 +371,7 @@ impl MenuBar {
         }
     }
 
-    fn target_ok(&self) -> bool {
+    pub(super) fn target_ok(&self) -> bool {
         !self.target.0.is_null()
             && unsafe { IsWindow(self.target) }.as_bool()
             && self.target_pid != 0

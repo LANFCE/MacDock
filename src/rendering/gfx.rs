@@ -25,7 +25,7 @@ pub(crate) use glass::{
 };
 pub(crate) use icons::{icon_pixmap, monogram, sample_icon, tray_icon};
 pub(crate) use image::{image_bytes, image_file, save_png};
-pub(crate) use lens::dock_glass;
+pub(crate) use lens::{dock_glass, ice_liquid_glass};
 #[cfg(test)]
 pub(crate) use pixels::white_wash;
 pub(crate) use pixels::{blit_over, blur, draw_pixmap_aa, over_sparse, resize_area, rrect_shadow, shadow, shrink};

@@ -159,7 +159,7 @@ fn read_rows(details: bool) -> Option<Vec<Notice>> {
                     let payload = if details { col_text(st, 2) } else { std::ptr::null() };
                     let lines =
                         if payload.is_null() { vec![] } else { text_nodes(&CStr::from_ptr(payload).to_string_lossy()) };
-                    list.push(Notice { group: 0, app, at: col_i64(st, 1), lines, icon: None });
+                    list.push(Notice { group: 0, raw_app: app.clone(), app, at: col_i64(st, 1), lines, icon: None });
                 }
             }
             finalize(st);
@@ -180,9 +180,71 @@ fn read_rows(details: bool) -> Option<Vec<Notice>> {
 struct Notice {
     group: usize,
     app: String,
+    raw_app: String,
     at: i64,
     lines: Vec<String>,
     icon: Option<std::sync::Arc<tiny_skia::Pixmap>>,
+}
+
+#[derive(Default)]
+struct ClearedState {
+    cleared_at: i64,
+    dismissed: Vec<(i64, String)>,
+}
+
+fn cleared_path() -> String {
+    format!("{}\\notifications-cleared.json", crate::config::dir())
+}
+
+fn cleared_store() -> &'static std::sync::Mutex<ClearedState> {
+    static STORE: std::sync::OnceLock<std::sync::Mutex<ClearedState>> = std::sync::OnceLock::new();
+    STORE.get_or_init(|| {
+        let mut st = ClearedState::default();
+        if !cfg!(test) {
+            if let Ok(text) = std::fs::read_to_string(cleared_path()) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) {
+                    st.cleared_at = v["cleared_at"].as_i64().unwrap_or(0);
+                    if let Some(arr) = v["dismissed"].as_array() {
+                        for item in arr {
+                            if let (Some(at), Some(app)) = (item[0].as_i64(), item[1].as_str()) {
+                                st.dismissed.push((at, app.to_owned()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::sync::Mutex::new(st)
+    })
+}
+
+fn save_cleared(st: &ClearedState) {
+    if cfg!(test) {
+        return;
+    }
+    let _ = std::fs::create_dir_all(crate::config::dir());
+    let arr: Vec<serde_json::Value> = st.dismissed.iter().map(|(at, a)| serde_json::json!([at, a])).collect();
+    let v = serde_json::json!({ "cleared_at": st.cleared_at, "dismissed": arr });
+    if let Ok(j) = serde_json::to_string(&v) {
+        let _ = std::fs::write(cleared_path(), j);
+    }
+}
+
+fn is_cleared(st: &ClearedState, at: i64, raw_app: &str, app: &str) -> bool {
+    if st.cleared_at > 0 && at <= st.cleared_at {
+        return true;
+    }
+    st.dismissed.iter().any(|(t, a)| *t == at && (a == raw_app || a == app))
+}
+
+/// Returns `Some(true)` when at least one notification is not yet cleared, or `None` if the DB is busy.
+pub fn has_unread() -> Option<bool> {
+    let list = toasts()?;
+    if list.is_empty() {
+        return Some(false);
+    }
+    let st = cleared_store().lock().unwrap_or_else(|e| e.into_inner());
+    Some(list.iter().any(|(app, at)| !is_cleared(&st, *at, app, app)))
 }
 
 fn text_nodes(xml: &str) -> Vec<String> {
@@ -279,6 +341,7 @@ impl Center {
     }
     fn dismiss(&mut self, id: u32) {
         let i = match id {
+            2000..=2999 => id - 2000,
             1000..=1999 => id - 1000,
             10..=999 => id - 10,
             _ => return,
@@ -287,14 +350,44 @@ impl Center {
             return;
         }
         let n = self.rows.remove(i);
+        let key = if n.raw_app.is_empty() { n.app.clone() } else { n.raw_app.clone() };
         if self.dismissed.len() >= 128 {
             self.dismissed.remove(0);
         }
-        self.dismissed.push((n.at, n.app));
+        self.dismissed.push((n.at, key.clone()));
+        if !cfg!(test) {
+            let mut st = cleared_store().lock().unwrap_or_else(|e| e.into_inner());
+            if st.dismissed.len() >= 256 {
+                st.dismissed.remove(0);
+            }
+            if !st.dismissed.iter().any(|(t, a)| *t == n.at && a == &key) {
+                st.dismissed.push((n.at, key));
+            }
+            save_cleared(&st);
+            drop(st);
+            crate::menubar::set_notif_dot(!self.rows.is_empty() || has_unread().unwrap_or(false));
+        }
         self.stacks = StackMotion::default();
         self.expanded = None;
         self.first = self.first.min(self.visible_rows().len().saturating_sub(5));
         self.hidden = self.rows.is_empty();
+    }
+    fn clear_all(&mut self) {
+        let max_at = self.rows.iter().map(|n| n.at).max().unwrap_or(0).max(now_filetime());
+        self.stacks = StackMotion::default();
+        self.rows.clear();
+        self.first = 0;
+        self.expanded = None;
+        self.rx = None;
+        self.hidden = true;
+        if !cfg!(test) {
+            let mut st = cleared_store().lock().unwrap_or_else(|e| e.into_inner());
+            st.cleared_at = st.cleared_at.max(max_at);
+            st.dismissed.clear();
+            save_cleared(&st);
+            drop(st);
+            crate::menubar::set_notif_dot(false);
+        }
     }
     fn refresh(&mut self) {
         if self.rx.is_some() {
@@ -374,8 +467,17 @@ impl crate::flyout::Content for Center {
         match self.rx.as_ref().map(|rx| rx.try_recv()) {
             Some(Ok(Some(mut rows))) => {
                 self.failed = false;
-                rows.retain(|n| !self.dismissed.iter().any(|(t, a)| *t == n.at && *a == n.app));
+                let st = cleared_store().lock().unwrap_or_else(|e| e.into_inner());
+                rows.retain(|n| {
+                    let key = if n.raw_app.is_empty() { n.app.as_str() } else { n.raw_app.as_str() };
+                    !is_cleared(&st, n.at, key, &n.app)
+                        && !self.dismissed.iter().any(|(t, a)| *t == n.at && (a == key || a == &n.app))
+                });
+                drop(st);
                 self.dismissed.retain(|(t, _)| *t > now_filetime() - 864000000000);
+                if !cfg!(test) {
+                    crate::menubar::set_notif_dot(!rows.is_empty());
+                }
                 self.swipe = None;
                 self.rows = rows;
                 self.stacks = StackMotion::default();
@@ -399,7 +501,7 @@ impl crate::flyout::Content for Center {
     }
     fn press(&mut self, id: u32, x: f32) {
         self.skip_click = false;
-        self.swipe = (id >= 10).then_some((id, x, 0.));
+        self.swipe = (10..2000).contains(&id).then_some((id, x, 0.));
     }
     fn drag(&mut self, id: u32, x: f32) {
         if let Some((key, from, dx)) = &mut self.swipe {
@@ -423,20 +525,13 @@ impl crate::flyout::Content for Center {
         }
         match id {
             1 => {
-                self.dismissed.clear();
                 self.refresh();
             }
             2 => return crate::flyout::Cmd::Close,
-            3 => {
-                self.stacks = StackMotion::default();
-                self.rows.clear();
-                self.first = 0;
-                self.expanded = None;
-                self.rx = None;
-                self.hidden = true;
-            }
+            3 => self.clear_all(),
             4 => self.wheel(120),
             5 => self.wheel(-120),
+            2000..=2999 => self.dismiss(id),
             1000.. => self.toggle((id - 1000) as usize),
             10.. => {
                 let i = (id - 10) as usize;
@@ -460,9 +555,9 @@ impl crate::flyout::Content for Center {
         let hover = ui.hit(3, w - 113., 1., 72., 32.);
         ui.inset(w - 113., 1., 72., 32., false, hover);
         ui.smooth_label_mid(
-            w - 77. - ui.smooth_label_width("收起全部", 13.) / 2.,
+            w - 77. - ui.smooth_label_width("清除全部", 13.) / 2.,
             17.,
-            "收起全部",
+            "清除全部",
             13.,
             ink(245),
             None,
@@ -474,7 +569,7 @@ impl crate::flyout::Content for Center {
             } else if self.rx.is_some() {
                 "正在读取…"
             } else if self.hidden {
-                "已收起，点击刷新重新显示"
+                "已清除所有通知"
             } else {
                 "暂无可显示的通知"
             };
@@ -570,20 +665,25 @@ impl crate::flyout::Content for Center {
                         ui.heading(32. - ui.smooth_label_width(&letter, 18.) / 2., y + 42., &letter, 18., Some(34.));
                     }
                 }
-                ui.smooth_label_mid(63., y + 17., app, 12., ink(195), Some(w - if grouped { 220. } else { 155. }));
+                ui.smooth_label_mid(63., y + 17., app, 12., ink(195), Some(w - if grouped { 244. } else { 178. }));
                 if grouped {
                     let label = if unfolded { "收起 ↑".into() } else { format!("{} 条 ↓", count) };
-                    ui.fill(w - 150., y + 6., 58., 20., 10., ink(24));
-                    ui.text_mid(w - 142., y + 16., &label, 12., 500, ink(235), 50.);
+                    ui.fill(w - 174., y + 6., 58., 20., 10., ink(24));
+                    ui.text_mid(w - 166., y + 16., &label, 12., 500, ink(235), 50.);
                 }
                 ui.smooth_label_mid(
-                    w - 14. - ui.smooth_label_width(&when, 12.),
+                    w - 36. - ui.smooth_label_width(&when, 12.),
                     y + 17.,
                     &when,
                     12.,
                     ink(180),
                     Some(82.),
                 );
+                let x_hover = ui.hit(2000 + i as u32, w - 30., y + 6., 22., 22.);
+                if x_hover {
+                    ui.fill(w - 29., y + 7., 20., 20., 10., ink(44));
+                }
+                ui.glyph(w - 19., y + 17., '\u{E711}', 9.5, ink(if x_hover { 255 } else { 165 }));
                 ui.heading(63., y + 39., n.lines.first().map_or("新通知", String::as_str), 15., Some(w - 78.));
                 let detail = if n.lines.len() > 1 { n.lines[1..].join(" ") } else { String::new() };
                 if open {
@@ -632,7 +732,7 @@ fn notification_stacks_preserve_identity_and_order() {
     use crate::flyout::Content;
     let mut c = Center::new();
     for group in [0, 1, 0, 2, 1, 0] {
-        c.rows.push(Notice { group, app: "same".into(), at: 0, lines: vec![], icon: None });
+        c.rows.push(Notice { group, app: "same".into(), raw_app: String::new(), at: 0, lines: vec![], icon: None });
     }
     assert_eq!(c.visible_rows(), vec![(0, 3, false), (1, 2, false), (3, 1, false)]);
     c.click(1000, 0.);
@@ -646,7 +746,7 @@ fn notification_stacks_preserve_identity_and_order() {
 fn notification_read_failure_preserves_cards_but_a_confirmed_empty_result_clears_them() {
     use crate::flyout::Content;
     let mut c = Center::new();
-    c.rows.push(Notice { group: 0, app: "QQ".into(), at: 1, lines: vec![], icon: None });
+    c.rows.push(Notice { group: 0, app: "QQ".into(), raw_app: String::new(), at: 1, lines: vec![], icon: None });
     c.expanded = Some(0);
     let (tx, rx) = std::sync::mpsc::channel();
     c.rx = Some(rx);
@@ -668,7 +768,7 @@ fn swipe_only_hides_one_local_card() {
     use crate::flyout::Content;
     let mut c = Center::new();
     for at in [1, 2] {
-        c.rows.push(Notice { group: 0, app: "日历".into(), at, lines: vec![], icon: None });
+        c.rows.push(Notice { group: 0, app: "日历".into(), raw_app: String::new(), at, lines: vec![], icon: None });
     }
     c.press(1000, 0.8);
     c.release(1000, 0.71);
@@ -708,6 +808,7 @@ fn center_layout() {
         c.rows.push(Notice {
             group: i,
             app: app.into(),
+            raw_app: String::new(),
             icon: None,
             at: now_filetime() - i as i64 * 600000000,
             lines: vec![head.into(), text.into()],

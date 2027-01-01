@@ -58,6 +58,7 @@ const TIMER_DISPLAY: usize = 2;
 const TIMER_WALLPAPER: usize = 3;
 /// the solid-menu-bar crossfade (about 150 ms of 16 ms steps)
 const TIMER_SOLID: usize = 4;
+const TIMER_IME: usize = 7; // TIMER_EDGE uses 6 in appbar.rs
 const SOLID_STEP: f32 = 16.0 / 150.0;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
@@ -98,6 +99,7 @@ pub enum BarOpt {
     BatteryPercent,
     AiUsage,
     TrayIcons,
+    Ime,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -132,13 +134,155 @@ enum Item {
     App,
     Menu(&'static str),
     Chevron,
+    Ime,
     Ai,
     Battery,
     Net,
     Apps,
     Search,
     Cc,
+    Bell,
     Clock,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ImeBadge {
+    Zh,
+    En,
+    Ja,
+    JaKata,
+    Ko,
+    Caps,
+}
+
+impl ImeBadge {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Zh => "中",
+            Self::En => "EN",
+            Self::Ja => "あ",
+            Self::JaKata => "ア",
+            Self::Ko => "한",
+            Self::Caps => "A",
+        }
+    }
+    fn rgb(self) -> (u8, u8, u8) {
+        match self {
+            Self::Zh => (0xFF, 0x2B, 0x2B),
+            Self::En => (0x00, 0x77, 0xFF),
+            Self::Ja | Self::JaKata => (0xFF, 0x69, 0xB4),
+            Self::Ko => (0x00, 0xC4, 0x8C),
+            Self::Caps => (0x00, 0x28, 0x8A),
+        }
+    }
+}
+
+static NOTIF_HAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_notif_dot(has: bool) {
+    NOTIF_HAS.store(has, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn watch_notifications() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = std::thread::Builder::new().name("notif-watch".into()).spawn(|| loop {
+            if let Some(has) = crate::badges::has_unread() {
+                NOTIF_HAS.store(has, std::sync::atomic::Ordering::Relaxed);
+            }
+            std::thread::sleep(Duration::from_secs(10));
+        });
+    });
+}
+
+fn read_ime_badge(fallback_hwnd: HWND) -> ImeBadge {
+    use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
+    const IMC_GETCONVERSIONMODE: usize = 0x0001;
+    const IMC_GETOPENSTATUS: usize = 0x0005;
+    unsafe {
+        if (GetKeyState(VK_CAPITAL.0 as i32) & 1) != 0 {
+            return ImeBadge::Caps;
+        }
+        let fg = GetForegroundWindow();
+        let base = if !fg.0.is_null() && shell::window_pid(fg) != std::process::id() {
+            fg
+        } else if !fallback_hwnd.0.is_null() && IsWindow(fallback_hwnd).as_bool() {
+            fallback_hwnd
+        } else {
+            fg
+        };
+        if base.0.is_null() {
+            return ImeBadge::En;
+        }
+        let tid = GetWindowThreadProcessId(base, None);
+        let mut gti = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let focus = if GetGUIThreadInfo(tid, &mut gti).is_ok() && !gti.hwndFocus.0.is_null() {
+            gti.hwndFocus
+        } else {
+            base
+        };
+        let focus_tid = GetWindowThreadProcessId(focus, None);
+        let hkl = GetKeyboardLayout(if focus_tid != 0 { focus_tid } else { tid });
+        let lang_id = (hkl.0 as usize) & 0x3FF;
+        let lang_default = match lang_id {
+            0x04 => ImeBadge::Zh,
+            0x11 => ImeBadge::Ja,
+            0x12 => ImeBadge::Ko,
+            _ => return ImeBadge::En,
+        };
+        let ime_wnd = ImmGetDefaultIMEWnd(focus);
+        if ime_wnd.0.is_null() {
+            return lang_default;
+        }
+        let query = |cmd: usize| -> Option<usize> {
+            let mut out = 0usize;
+            let ok = SendMessageTimeoutW(
+                ime_wnd,
+                WM_IME_CONTROL,
+                WPARAM(cmd),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                30,
+                Some(&mut out),
+            );
+            (ok.0 != 0).then_some(out)
+        };
+        let Some(open) = query(IMC_GETOPENSTATUS) else {
+            return lang_default;
+        };
+        if open == 0 {
+            return ImeBadge::En;
+        }
+        let mode = query(IMC_GETCONVERSIONMODE).unwrap_or(0x0001);
+        match lang_id {
+            // Relaxed native check (works with modern TSF IMEs like Weasel / Microsoft Pinyin).
+            0x04 => {
+                if mode & 0x0001 != 0 {
+                    ImeBadge::Zh
+                } else {
+                    ImeBadge::En
+                }
+            }
+            0x11 => {
+                if mode & 0x0001 == 0 {
+                    ImeBadge::En
+                } else if mode & 0x0002 != 0 {
+                    ImeBadge::JaKata
+                } else {
+                    ImeBadge::Ja
+                }
+            }
+            0x12 => {
+                if mode & 0x0001 != 0 {
+                    ImeBadge::Ko
+                } else {
+                    ImeBadge::En
+                }
+            }
+            _ => ImeBadge::En,
+        }
+    }
 }
 
 const TIMER_LIGHT: usize = 5;
@@ -226,6 +370,9 @@ pub struct MenuBar {
     /// 用户选择在非独占全屏时保留顶栏。
     over_app: bool,
     tray: bool,
+    ime_on: bool,
+    ime: ImeBadge,
+    opacity: u8,
     ai: bool,
     battery_pct: bool,
     ai_gen: u64,
@@ -248,6 +395,7 @@ pub struct MenuBar {
 
     battery: Option<(u8, bool, bool)>,
     net: Net,
+    notif_dot: bool,
     tracking: bool,
     dirty: bool,
     pub auto_hide_dock: bool,
@@ -266,6 +414,7 @@ impl MenuBar {
         let b = power();
         let n = read_net();
         watch_net();
+        watch_notifications();
         MenuBar {
             hwnd,
             shell: Shell::default(),
@@ -284,6 +433,9 @@ impl MenuBar {
             last_inside: std::time::Instant::now(),
             over_app: false,
             tray,
+            ime_on: true,
+            ime: ImeBadge::En,
+            opacity: 22,
             battery_pct,
             ai,
             ai_gen: u64::MAX,
@@ -304,6 +456,7 @@ impl MenuBar {
             clock: clock_text(false),
             battery: b,
             net: n,
+            notif_dot: false,
             tracking: false,
             dirty: true,
             auto_hide_dock: false,
@@ -375,6 +528,22 @@ impl MenuBar {
         }
         if let Some(n) = net_now().filter(|n| *n != self.net) {
             self.net = n;
+            self.dirty = true;
+        }
+        if self.ime_on {
+            self.poll_ime();
+        }
+        let has_notif = NOTIF_HAS.load(std::sync::atomic::Ordering::Relaxed);
+        if has_notif != self.notif_dot {
+            self.notif_dot = has_notif;
+            self.dirty = true;
+        }
+    }
+
+    fn poll_ime(&mut self) {
+        let next = read_ime_badge(self.target);
+        if next != self.ime {
+            self.ime = next;
             self.dirty = true;
         }
     }
@@ -473,7 +642,17 @@ impl MenuBar {
                     Item::Cc => shell::launch("ms-settings:sound"),
                     Item::Battery => shell::launch("ms-settings:batterysaver"),
                     Item::Net => shell::launch("ms-settings:network-wifi"),
+                    Item::Ime => shell::launch("ms-settings:typing"),
+                    Item::Clock => {
+                        let r = self.px(self.slots[i].x + self.slots[i].w);
+                        return Some(BarAct::Flyout(Extra::Notifications, r));
+                    }
                     _ => {}
+                }
+            }
+            BarEv::Timer(TIMER_IME) => {
+                if self.ime_on {
+                    self.poll_ime();
                 }
             }
             BarEv::Timer(TIMER_EDGE) => {
@@ -515,6 +694,16 @@ impl MenuBar {
         }
         self.render();
         None
+    }
+
+    /// Settings: Menu bar strip opacity (0 = fully clear, 100 = solid tinted strip).
+    pub fn set_opacity(&mut self, v: u8) {
+        let v = v.min(100);
+        if v != self.opacity {
+            self.opacity = v;
+            self.dirty = true;
+            self.render();
+        }
     }
 
     /// Settings: the solid mode is on or off. Off, a bar that is solid right now goes back to the usual look.
@@ -591,11 +780,22 @@ impl MenuBar {
             BarOpt::BatteryPercent => &mut self.battery_pct,
             BarOpt::AiUsage => &mut self.ai,
             BarOpt::TrayIcons => &mut self.tray,
+            BarOpt::Ime => &mut self.ime_on,
         };
         if *f == on {
             return;
         }
         *f = on;
+        if o == BarOpt::Ime {
+            unsafe {
+                if on && !self.hidden {
+                    self.poll_ime();
+                    SetTimer(self.hwnd, TIMER_IME, 250, None);
+                } else {
+                    let _ = KillTimer(self.hwnd, TIMER_IME);
+                }
+            }
+        }
         if o == BarOpt::AiUsage && on {
             self.ai_gen = u64::MAX;
         }
@@ -614,6 +814,7 @@ impl MenuBar {
                         | (Item::Battery, Extra::Battery)
                         | (Item::Net, Extra::Wifi)
                         | (Item::Cc, Extra::ControlCenter)
+                        | (Item::Bell, Extra::Notifications)
                         | (Item::Clock, Extra::Calendar)
                         | (Item::Apps, Extra::Launchpad)
                         | (Item::Search, Extra::Spotlight)
@@ -635,7 +836,8 @@ impl MenuBar {
             Extra::Battery => Item::Battery,
             Extra::Wifi => Item::Net,
             Extra::ControlCenter => Item::Cc,
-            Extra::Calendar | Extra::Notifications => Item::Clock,
+            Extra::Notifications => Item::Bell,
+            Extra::Calendar => Item::Clock,
             Extra::Settings => Item::Logo,
             Extra::Launchpad => Item::Apps,
             Extra::Spotlight => Item::Search,
@@ -662,10 +864,18 @@ impl MenuBar {
         match s.item {
             Item::Logo | Item::App | Item::Menu(_) => return self.show_menu(i),
             Item::Chevron => return Some(BarAct::Flyout(Extra::Tray, r)),
+            Item::Ime => {
+                if self.target_ok() {
+                    shell::activate(self.target);
+                }
+                key(&[VK_LWIN, 0x20]);
+                return None;
+            }
             Item::Ai => return Some(BarAct::Flyout(Extra::Ai, r)),
             Item::Battery => return Some(BarAct::Flyout(Extra::Battery, r)),
             Item::Net => return Some(BarAct::Flyout(Extra::Wifi, r)),
             Item::Cc => return Some(BarAct::Flyout(Extra::ControlCenter, r)),
+            Item::Bell => return Some(BarAct::Flyout(Extra::Notifications, r)),
             Item::Search => return Some(BarAct::Flyout(Extra::Spotlight, r)),
             Item::Apps => return Some(BarAct::Flyout(Extra::Launchpad, r)),
             Item::Clock => return Some(BarAct::Flyout(Extra::Calendar, r)),

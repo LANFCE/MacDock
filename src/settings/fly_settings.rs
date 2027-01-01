@@ -119,6 +119,8 @@ impl Settings {
             Key::GenieMs | Key::HideDelay => crate::i18n::fmt!("{:.2} s", "{:.2} 秒", v / 1000.0),
             Key::MagnifySpeed | Key::HideSpeed => format!("{v:.2}×"),
             k if OPTICS.contains(&k) => format!("{v:.0}%"),
+            Key::MenuBarOpacity => format!("{v:.0}%"),
+            Key::DockIceRefract => format!("{v:.0}% ({:.1}×)", v / 100.0),
             Key::DockTintStrength => format!("{:.0}%", v * 100.0),
             _ => String::new(),
         }
@@ -134,6 +136,12 @@ impl Settings {
         }
         if OPTICS.contains(&k) {
             return Some((0., 100.));
+        }
+        if k == Key::MenuBarOpacity {
+            return Some((0., 100.));
+        }
+        if k == Key::DockIceRefract {
+            return Some((0., 300.));
         }
         let mut every = Config::default();
         (every.dock_tint, every.seasonal) = ("color".into(), "on".into());
@@ -633,7 +641,7 @@ mod tests {
         c.ai_usage = true;
         c.app_switcher = true;
         let mut seen = Vec::new();
-        for (page, count) in [13, 11, 4, 6, 0, 7].into_iter().enumerate() {
+        for (page, count) in [13, 12, 4, 6, 1, 7].into_iter().enumerate() {
             let before = seen.len();
             for (_, rows) in pane_groups(page, &c) {
                 for row in rows {
@@ -651,7 +659,7 @@ mod tests {
             }
             assert_eq!(seen.len() - before, count);
         }
-        assert_eq!(seen.len(), 41); // Win is now a segmented choice.
+        assert_eq!(seen.len(), 43); // Win is now a segmented choice.
         for key in [Key::Stage, Key::MenuBar, Key::AiUsage, Key::Switcher] {
             apply(&mut c, key, 0.);
         }
@@ -663,6 +671,7 @@ mod tests {
                         Key::StageSidebar
                             | Key::StageIconsOnly
                             | Key::BatteryPct
+                            | Key::MenuBarIme
                             | Key::AiUsage
                             | Key::ClaudeOAuth
                             | Key::TrayIcons

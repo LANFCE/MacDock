@@ -326,8 +326,10 @@ impl Dock {
                     if let Some(b) = self.backdrop.as_ref().filter(|_| self.cfg.live_glass) {
                         b.draw(region, &mut comp);
                     }
-                    // Use one stable low-pass filter across wallpaper and window layers.
-                    gfx::blur(&mut comp, gfx::frost((5.0 * dpi as f32).clamp(4., 10.)));
+                    // Use one stable low-pass filter across wallpaper and window layers (keep crisp for ice glass).
+                    if !self.cfg.dock_ice_glass {
+                        gfx::blur(&mut comp, gfx::frost((5.0 * dpi as f32).clamp(4., 10.)));
+                    }
                     Some(comp)
                 })
             };
@@ -341,38 +343,62 @@ impl Dock {
                 glass_key_px(pwid * d),
                 glass_key_px(phgt * d),
                 glass_key_px(win_x as f32 * d) ^ glass_key_px(win_y as f32 * d).rotate_left(16),
-                (self.backdrop_gen as u32) ^ (glass_id as u32),
+                (self.backdrop_gen as u32)
+                    ^ (glass_id as u32)
+                    ^ (self.cfg.dock_ice_glass as u32)
+                    ^ ((self.cfg.dock_ice_refract as u32) << 1),
             ];
             if !cached || !fresh_used(&self.glass_layer, &gkey) {
-                self.glass_layer = self
-                    .behind
-                    .as_ref()
-                    .map(|c| &c.3)
-                    .and_then(|g| {
-                        gfx::dock_glass(
-                            g,
-                            (pl + sox as f32) * d,
-                            (pt + soy as f32) * d,
-                            pwid * d,
-                            phgt * d,
-                            radius * d,
-                            gfx::dock_band(phgt.min(pwid)) * d,
-                            ((win_x * dpi) as f32, (win_y * dpi) as f32),
-                            (region.left as f32, region.top as f32),
-                        )
-                    })
-                    .map(|(mut p, x, y)| {
-                        gfx::finish_dock(&mut p, (pt + soy as f32) * d - y as f32, phgt * d);
-                        if !vertical {
-                            controls::transmit(&mut p);
-                        }
-                        (gkey, p, x, y)
-                    });
+                self.glass_layer = if self.cfg.dock_ice_glass {
+                    self.behind
+                        .as_ref()
+                        .map(|c| &c.3)
+                        .and_then(|g| {
+                            gfx::ice_liquid_glass(
+                                g,
+                                (pl + sox as f32) * d,
+                                (pt + soy as f32) * d,
+                                pwid * d,
+                                phgt * d,
+                                radius * d,
+                                ((win_x * dpi) as f32, (win_y * dpi) as f32),
+                                (region.left as f32, region.top as f32),
+                                d,
+                                self.cfg.dock_ice_refract as f32 / 100.0,
+                            )
+                        })
+                        .map(|(p, x, y)| (gkey, p, x, y))
+                } else {
+                    self.behind
+                        .as_ref()
+                        .map(|c| &c.3)
+                        .and_then(|g| {
+                            gfx::dock_glass(
+                                g,
+                                (pl + sox as f32) * d,
+                                (pt + soy as f32) * d,
+                                pwid * d,
+                                phgt * d,
+                                radius * d,
+                                gfx::dock_band(phgt.min(pwid)) * d,
+                                ((win_x * dpi) as f32, (win_y * dpi) as f32),
+                                (region.left as f32, region.top as f32),
+                            )
+                        })
+                        .map(|(mut p, x, y)| {
+                            gfx::finish_dock(&mut p, (pt + soy as f32) * d - y as f32, phgt * d);
+                            if !vertical {
+                                controls::transmit(&mut p);
+                            }
+                            (gkey, p, x, y)
+                        })
+                };
             }
             let glass = self.glass_layer.as_ref();
             if let Some((_, layer, gx, gy)) = glass {
                 gfx::blit_over(&mut pm, layer, *gx, *gy);
-                if let Some(x) = self.glint.filter(|_| !vertical && !self.cfg.reduce_motion) {
+                if let Some(x) = self.glint.filter(|_| !vertical && !self.cfg.reduce_motion && !self.cfg.dock_ice_glass)
+                {
                     gfx::moving_lens(
                         &mut pm,
                         layer,
@@ -406,6 +432,17 @@ impl Dock {
                 paint.anti_alias = true;
                 paint.set_color(Color::from_rgba8(b, g, r, a)); // the surface is BGRA
                 pm.fill_path(plate, &paint, FillRule::Winding, base, None);
+            } else if gfx::material()[3] == 0 {
+                // Borderless macOS look: whisper-soft translucent milky veil so the Dock pill
+                // stays gently visible over dark wallpapers/apps without drawing a hard outer ring.
+                let vis = (100u8.saturating_sub(gfx::material()[0])) as f32;
+                let a = (vis * 0.72).round().clamp(0.0, 56.0) as u8;
+                if a > 0 {
+                    let mut paint = Paint::default();
+                    paint.anti_alias = true;
+                    paint.set_color(Color::from_rgba8(255, 255, 255, a));
+                    pm.fill_path(plate, &paint, FillRule::Winding, base, None);
+                }
             }
         }
         // The cached lens already contains its sky reflection. Only frost needs this pass.
@@ -568,14 +605,17 @@ impl Dock {
             let mut pm = over.as_mut();
 
             if plate.is_some() {
-                gfx::plate_edge(
-                    &mut pm,
-                    base,
-                    (pl, pt, pwid, phgt),
-                    radius,
-                    dpi as f32,
-                    if vertical { 1. } else { 0.42 },
-                );
+                let edge_shine = gfx::material()[3] as f32 / 50.;
+                if edge_shine > 0.01 && !self.cfg.dock_ice_glass {
+                    gfx::plate_edge(
+                        &mut pm,
+                        base,
+                        (pl, pt, pwid, phgt),
+                        radius,
+                        dpi as f32,
+                        (if vertical { 1. } else { 0.42 }) * edge_shine,
+                    );
+                }
                 if (crate::snow::active(&self.cfg) || self.snow.melting) && !vertical {
                     // Christmas: snow lying along the top of the dock (the pointer brushes it off)
                     self.snow.draw(

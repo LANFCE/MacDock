@@ -110,6 +110,32 @@ pub(super) fn draw_logo(pm: &mut Pixmap, x: f32, mid: f32, dpi: f32) {
     }
 }
 
+/// Notification Center bell with optional unread red dot.
+pub(crate) fn draw_bell(pm: &mut Pixmap, x: f32, mid: f32, dpi: f32, dot: bool) {
+    let cx = x + 8.0 * dpi;
+    let stroke = Stroke { width: 1.45 * dpi, line_cap: LineCap::Round, ..Default::default() };
+    let mut b = PathBuilder::new();
+    b.move_to(cx - 5.6 * dpi, mid + 3.2 * dpi);
+    b.cubic_to(cx - 4.4 * dpi, mid + 2.0 * dpi, cx - 4.4 * dpi, mid - 2.6 * dpi, cx - 3.6 * dpi, mid - 4.2 * dpi);
+    b.cubic_to(cx - 2.6 * dpi, mid - 6.0 * dpi, cx + 2.6 * dpi, mid - 6.0 * dpi, cx + 3.6 * dpi, mid - 4.2 * dpi);
+    b.cubic_to(cx + 4.4 * dpi, mid - 2.6 * dpi, cx + 4.4 * dpi, mid + 2.0 * dpi, cx + 5.6 * dpi, mid + 3.2 * dpi);
+    b.close();
+    if let Some(p) = b.finish() {
+        pm.stroke_path(&p, &white(245), &stroke, Transform::identity(), None);
+    }
+    if let Some(clapper) = PathBuilder::from_circle(cx, mid + 5.0 * dpi, 1.5 * dpi) {
+        pm.fill_path(&clapper, &white(245), FillRule::Winding, Transform::identity(), None);
+    }
+    if dot {
+        if let Some(d) = PathBuilder::from_circle(cx + 4.6 * dpi, mid - 4.6 * dpi, 2.3 * dpi) {
+            let mut p = Paint { anti_alias: true, ..Default::default() };
+            // BGRA surface: coral-red (#FF3B30).
+            p.set_color_rgba8(0x30, 0x3B, 0xFF, 255);
+            pm.fill_path(&d, &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+}
+
 /// Two switch pills, knob left in the top one and right in the bottom one.
 pub(crate) fn draw_cc(pm: &mut Pixmap, x: f32, mid: f32, dpi: f32) {
     let (w, h, gap) = (19.0 * dpi, 6.9 * dpi, 2.2 * dpi);

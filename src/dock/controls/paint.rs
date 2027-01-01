@@ -190,18 +190,21 @@ impl Panels {
                     p.fill_path(&shape, &ink, FillRule::Winding, tf, None);
                 }
 
-                gfx::plate_edge(&mut p.as_mut(), tf, (0., 0., w, h), radius, dpi, 0.31);
-                // A narrow secondary caustic inside the lower rim.
-                gfx::glass_light(
-                    &mut p.as_mut(),
-                    tf,
-                    (2., 2., w - 4., h - 4.),
-                    radius - 2.,
-                    (w * 0.72, h),
-                    h * 1.35,
-                    (203, 232, 255, 6),
-                    41,
-                );
+                let edge_shine = gfx::material()[3] as f32 / 50.;
+                if edge_shine > 0.01 {
+                    gfx::plate_edge(&mut p.as_mut(), tf, (0., 0., w, h), radius, dpi, 0.31 * edge_shine);
+                    // A narrow secondary caustic inside the lower rim.
+                    gfx::glass_light(
+                        &mut p.as_mut(),
+                        tf,
+                        (2., 2., w - 4., h - 4.),
+                        radius - 2.,
+                        (w * 0.72, h),
+                        h * 1.35,
+                        (203, 232, 255, (6. * edge_shine) as u8),
+                        (41. * edge_shine) as u8,
+                    );
+                }
                 let dark = |pos: f32| {
                     crate::dock::dot_dark_on(
                         p.data(),

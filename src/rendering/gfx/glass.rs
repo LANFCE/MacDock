@@ -435,6 +435,10 @@ pub(crate) fn finish_dock(pm: &mut Pixmap, top: f32, h: f32) {
     let (scene, lower) = tail.split_at_mut(w * 4);
     let band = h.min(w as f32).max(1.);
     let offset = (band * 0.32).round() as usize;
+    let edge_shine = (material()[3] as f32 / 50.).clamp(0., 2.);
+    if edge_shine <= 0.01 {
+        return;
+    }
     for (j, row) in upper
         .chunks_exact_mut(w * 4)
         .enumerate()
@@ -473,10 +477,10 @@ pub(crate) fn finish_dock(pm: &mut Pixmap, top: f32, h: f32) {
                 + focus * (15. + 25. * fill + 16. * key)
                 + ridge * (1. + 3. * key)
                 + caustic * (3. + 46. * fill + 19. * key);
-            let light = (spec * (1.06 - 0.64 * luma)).round() as i32;
-            let shade =
-                ((floor * 39. * (1. - 0.85 * focus) + sky * 8. + ridge * 5.) * (0.42 + 1.32 * luma)).round() as i32;
-            let reflect = (grazing * 54. + focus * 59.).round() as i32;
+            let light = (spec * edge_shine * (1.06 - 0.64 * luma)).round() as i32;
+            let shade = ((floor * 39. * (1. - 0.85 * focus) + sky * 8. + ridge * 5.) * edge_shine * (0.42 + 1.32 * luma))
+                .round() as i32;
+            let reflect = ((grazing * 54. + focus * 59.) * edge_shine).round() as i32;
             for k in 0..3 {
                 let c = px[k] as i32;
                 let reflected = (env[k] as i32 * a - c * env[3] as i32) / 255;

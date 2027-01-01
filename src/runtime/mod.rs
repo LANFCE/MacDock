@@ -239,6 +239,8 @@ Copy macdock.exe to a normal folder (for example %LOCALAPPDATA%\\Programs\\MacDo
         })
         .map(|hwnd| {
             let mut b = menubar::MenuBar::new(hwnd, cfg.tray_icons, cfg.ai_usage, cfg.battery_percent);
+            b.set_option(menubar::BarOpt::Ime, cfg.menu_bar_ime);
+            b.set_opacity(cfg.menu_bar_opacity);
             b.appearance(cfg.bar_auto_hide, cfg.clock_seconds, false);
             b.set_solid_option(cfg.menu_bar_solid);
             b.set_reduce_motion(cfg.reduce_motion);
