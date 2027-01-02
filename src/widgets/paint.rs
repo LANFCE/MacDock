@@ -945,6 +945,20 @@ impl Widgets {
         self.spots.push(Spot { tile: i, hit: Hit::Media(which), r: (cx - hs, cy - hs, 2.0 * hs, 2.0 * hs) });
     }
 
+    fn queue_button(&mut self, pm: &mut Pixmap, i: usize, cx: f32, cy: f32, active: bool, hi: Rgb) {
+        let u = self.u();
+        let (c, a) = if active { (hi, 0xEE) } else { (WHITE, 0x5C) };
+        let bw = 13.5 * u;
+        let bh = 1.8 * u;
+        let gap = 4.4 * u;
+        let bx = cx - bw / 2.0;
+        for row in [-1.0f32, 0.0, 1.0] {
+            fill_rr(pm, bx, cy + row * gap - bh / 2.0, bw, bh, bh / 2.0, c, a);
+        }
+        let hs = 16.0 * u;
+        self.spots.push(Spot { tile: i, hit: Hit::Queue, r: (cx - hs, cy - hs, 2.0 * hs, 2.0 * hs) });
+    }
+
     fn draw_media(&mut self, pm: &mut Pixmap, i: usize, r: (f32, f32, f32, f32), d: &Data) {
         let (x, y, w, h) = r;
         let u = self.u();
@@ -963,7 +977,13 @@ impl Widgets {
                 me.glyph(pm, '\u{E8D6}', side / u * 0.42, WHITE, 0xF0, ax + side / 2.0, ay + side / 2.0);
             }
         };
-        let lyric_hi: Rgb = d.lyric_color;
+        // 若用户在编辑小组件里选中了自定义颜色圆点（如蓝色），直接用该色柔亮版高亮歌词；默认(0)则跟随设置里的歌词高亮颜色
+        let lyric_hi: Rgb = if self.cfg.tiles[i].accent != 0 {
+            Self::shade(self.accent(i), 0.36)
+        } else {
+            d.lyric_color
+        };
+        let queue_open = super::queue_panel::is_open();
         let lscale = (d.lyric_size as f32 / 100.0).clamp(0.60, 1.40);
         let ly = d.media_lyrics.as_ref();
         if Self::wide(r) {
@@ -977,20 +997,21 @@ impl Widgets {
                 self.text_fit(pm, &m.title, 13.5, 700, WHITE, 0xFF, tx, y + pad - 3.0 * u, 0, tw);
                 self.text_fit(pm, &m.artist, 10.5, 500, WHITE, 0x9C, tx, y + pad + 15.0 * u, 0, tw);
 
-                // 细进度条 + 底部柔和播放控制按钮
+                // 细进度条 + 左对齐的柔和播放控制按钮 + 右侧 ≡ 播放列表按钮
                 let bar_y = y + h - pad - 29.0 * u;
                 fill_rr(pm, tx, bar_y, tw, 2.4 * u, 1.2 * u, WHITE, 0x26);
                 fill_rr(pm, tx, bar_y, (tw * prog.clamp(0.0, 1.0)).max(2.4 * u), 2.4 * u, 1.2 * u, lyric_hi, 0xCC);
                 let cy = y + h - pad - 10.0 * u;
                 if m.can(0) {
-                    self.media_button(pm, i, 0, tx + 16.0 * u, cy, 15.5, m.playing);
+                    self.media_button(pm, i, 0, tx + 7.5 * u, cy, 15.5, m.playing);
                 }
                 if m.can(1) {
-                    self.media_button(pm, i, 1, tx + 58.0 * u, cy, 19.5, m.playing);
+                    self.media_button(pm, i, 1, tx + 44.0 * u, cy, 19.5, m.playing);
                 }
                 if m.can(2) {
-                    self.media_button(pm, i, 2, tx + 100.0 * u, cy, 15.5, m.playing);
+                    self.media_button(pm, i, 2, tx + 80.5 * u, cy, 15.5, m.playing);
                 }
+                self.queue_button(pm, i, tx + 124.0 * u, cy, queue_open, lyric_hi);
 
                 // 中间同步歌词区：长句自动回行（单句最多 2 行，总视觉行数最多 4 行）
                 let ly_top = y + pad + 31.0 * u;
@@ -1043,19 +1064,20 @@ impl Widgets {
                 self.text_fit(pm, &m.artist, 13.0, 500, WHITE, 0xB0, tx, y + pad + 28.0 * u, 0, tw);
                 let cy = y + h - pad - 20.0 * u;
                 if m.can(0) {
-                    self.media_button(pm, i, 0, tx + 16.0 * u, cy, 17.0, m.playing);
+                    self.media_button(pm, i, 0, tx + 7.5 * u, cy, 16.5, m.playing);
                 }
                 if m.can(1) {
-                    self.media_button(pm, i, 1, tx + 60.0 * u, cy, 22.0, m.playing);
+                    self.media_button(pm, i, 1, tx + 44.0 * u, cy, 21.0, m.playing);
                 }
                 if m.can(2) {
-                    self.media_button(pm, i, 2, tx + 104.0 * u, cy, 17.0, m.playing);
+                    self.media_button(pm, i, 2, tx + 80.5 * u, cy, 16.5, m.playing);
                 }
+                self.queue_button(pm, i, tx + 124.0 * u, cy, queue_open, lyric_hi);
             }
             return;
         }
         if self.k(r) > 1.5 {
-            // 2x2 / 3x2 / 4x2 大卡：上半 2x1 放封面、曲名、进度条与柔和播放控制，下半放自动回行的多行滚动高亮歌词
+            // 2x2 / 3x2 / 4x2 大卡：上半 2x1 放封面、曲名、进度条与左对齐播放控制 + ≡，下半放自动回行的多行滚动高亮歌词
             let top_h = (138.0 * u).min(h * 0.44);
             let side = (top_h - 14.0 * u).clamp(84.0 * u, 118.0 * u);
             let ay = y + pad;
@@ -1073,14 +1095,15 @@ impl Widgets {
             }
             let cy = ay + side - 16.0 * u;
             if m.can(0) {
-                self.media_button(pm, i, 0, tx + 16.0 * u, cy, 17.0, m.playing);
+                self.media_button(pm, i, 0, tx + 7.5 * u, cy, 16.5, m.playing);
             }
             if m.can(1) {
-                self.media_button(pm, i, 1, tx + 60.0 * u, cy, 22.0, m.playing);
+                self.media_button(pm, i, 1, tx + 44.0 * u, cy, 21.0, m.playing);
             }
             if m.can(2) {
-                self.media_button(pm, i, 2, tx + 104.0 * u, cy, 17.0, m.playing);
+                self.media_button(pm, i, 2, tx + 80.5 * u, cy, 16.5, m.playing);
             }
+            self.queue_button(pm, i, tx + 124.0 * u, cy, queue_open, lyric_hi);
 
             // 分隔线 + 下半区歌词面板（自动回行，每句最多 2 行，按可用高度动态排布）
             let div_y = ay + side + 14.0 * u;

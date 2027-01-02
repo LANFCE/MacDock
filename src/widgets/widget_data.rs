@@ -16,7 +16,7 @@ pub const WM_WIDGET_DATA: u32 = WM_APP + 7;
 
 mod notifications;
 use notifications::notify;
-pub(super) use notifications::{forget_notify, set_notify};
+pub(super) use notifications::{forget_notify, notify as notify_widgets, set_notify};
 static PAUSED: AtomicBool = AtomicBool::new(false);
 
 /// A game is fullscreen: the workers stop reading.
@@ -534,6 +534,80 @@ pub(crate) fn widget_lyrics(m: &Media) -> Option<(f32, Vec<String>, Option<usize
         text_lines.push(s.to_string());
     }
     Some((progress, text_lines, active))
+}
+
+struct QueueCache {
+    mtime: Option<std::time::SystemTime>,
+    tracks: Vec<(Option<u64>, String, String)>,
+}
+
+static QUEUE_CACHE: std::sync::LazyLock<Mutex<Option<QueueCache>>> = std::sync::LazyLock::new(Default::default);
+
+/// Read upcoming tracks after the currently playing song from NetEase CloudMusic's local `playingList` (read-only).
+pub(crate) fn upcoming_queue(m: Option<&Media>) -> Vec<(String, String)> {
+    let Some(local_app) = std::env::var_os("LOCALAPPDATA") else { return Vec::new() };
+    let path = std::path::PathBuf::from(local_app).join("NetEase/CloudMusic/webdata/file/playingList");
+    let mtime = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok();
+    let tracks = {
+        let mut guard = QUEUE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.as_ref().is_none_or(|c| c.mtime != mtime) {
+            let mut parsed: Vec<(i64, Option<u64>, String, String)> = Vec::new();
+            if let Ok(raw) = std::fs::read_to_string(&path) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if let Some(arr) = v["list"].as_array() {
+                        for (idx, entry) in arr.iter().enumerate() {
+                            let order = entry["displayOrder"].as_i64().unwrap_or(idx as i64);
+                            let id = entry["id"]
+                                .as_str()
+                                .and_then(|s| s.parse::<u64>().ok())
+                                .or_else(|| entry["id"].as_u64());
+                            let track = &entry["track"];
+                            let name = track["name"].as_str().unwrap_or("").trim().to_string();
+                            if name.is_empty() {
+                                continue;
+                            }
+                            let artists = track["artists"]
+                                .as_array()
+                                .map(|a| {
+                                    a.iter()
+                                        .filter_map(|x| x["name"].as_str())
+                                        .collect::<Vec<_>>()
+                                        .join(" / ")
+                                })
+                                .unwrap_or_default();
+                            parsed.push((order, id, name, artists));
+                        }
+                    }
+                }
+            }
+            parsed.sort_by_key(|x| x.0);
+            let tracks = parsed.into_iter().map(|(_, id, n, a)| (id, n, a)).collect();
+            *guard = Some(QueueCache { mtime, tracks });
+        }
+        guard.as_ref().unwrap().tracks.clone()
+    };
+    if tracks.is_empty() {
+        return Vec::new();
+    }
+    let cur_idx = m.and_then(|song| {
+        let key = (song.source.clone(), song.artist.clone(), song.title.clone());
+        let ncm_id = NCM_IDS.lock().ok().and_then(|g| g.get(&key).copied());
+        if let Some(id) = ncm_id {
+            if let Some(pos) = tracks.iter().position(|(tid, _, _)| *tid == Some(id)) {
+                return Some(pos);
+            }
+        }
+        tracks.iter().position(|(_, name, _)| name.eq_ignore_ascii_case(song.title.trim()))
+    });
+    let n = tracks.len();
+    let start = cur_idx.map_or(0, |i| (i + 1) % n);
+    let take_n = if cur_idx.is_some() { (n - 1).min(6) } else { n.min(6) };
+    (0..take_n)
+        .map(|k| {
+            let (_, name, artist) = &tracks[(start + k) % n];
+            (name.clone(), artist.clone())
+        })
+        .collect()
 }
 
 #[test]

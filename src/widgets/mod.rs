@@ -14,6 +14,7 @@ mod interaction;
 mod layout;
 mod lighting;
 mod paint;
+mod queue_panel;
 pub(crate) mod widget_cfg;
 pub(crate) mod widget_data;
 mod window;
@@ -242,6 +243,7 @@ pub fn pause(on: bool) {
             return;
         }
         if on {
+            queue_panel::close_now();
             w.finish_light();
         }
         w.paused = on;
@@ -278,6 +280,7 @@ pub fn pause(on: bool) {
 enum Hit {
     Task(usize, u64),
     Media(u8),
+    Queue,
 }
 
 struct Spot {
@@ -309,7 +312,15 @@ pub fn set_appearance(lyric_size: u8, lyric_color: (u8, u8, u8), stock_sat: u8) 
         || STOCK_SAT.swap(ss, Ordering::AcqRel) != ss;
     if ch {
         each(|w| w.render());
+        widget_data::notify_widgets();
     }
+}
+
+pub(super) fn current_appearance() -> (u8, (u8, u8, u8), u8) {
+    let ls = LYRIC_SIZE.load(Ordering::Acquire);
+    let lc = LYRIC_COLOR.load(Ordering::Acquire);
+    let ss = STOCK_SAT.load(Ordering::Acquire);
+    (ls, (((lc >> 16) & 0xFF) as u8, ((lc >> 8) & 0xFF) as u8, (lc & 0xFF) as u8), ss)
 }
 
 pub fn reduce_motion(on: bool) {
@@ -663,7 +674,17 @@ impl Widgets {
         let lc = LYRIC_COLOR.load(Ordering::Acquire);
         let lyric_color = (((lc >> 16) & 0xFF) as u8, ((lc >> 8) & 0xFF) as u8, (lc & 0xFF) as u8);
         let stock_sat = STOCK_SAT.load(Ordering::Acquire);
-        key += &format!(" ap{lyric_size}/{lc:06x}/{stock_sat}");
+        let queue_open = n_media && queue_panel::is_open();
+        key += &format!(" ap{lyric_size}/{lc:06x}/{stock_sat} q{queue_open}");
+        if n_media && queue_open {
+            let hi = self
+                .cfg
+                .tiles
+                .first()
+                .filter(|t| t.accent != 0)
+                .map_or(lyric_color, |t| Widgets::shade(t.color(), 0.36));
+            queue_panel::refresh_if_open(media.as_ref(), hi);
+        }
         if key == self.shown {
             return;
         }

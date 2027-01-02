@@ -461,6 +461,7 @@ fn hidden_widget_primary_handoff_live() {
 
 /// 仅由消息泵返回后的 UI 线程调用。先取消投递、移出可重入状态，再销毁 HWND。
 pub(crate) fn shutdown() {
+    super::queue_panel::close_now();
     widget_data::shutdown();
     for card in take_cards() {
         destroy_owned(card.hwnd);

@@ -36,6 +36,18 @@ impl Widgets {
                     self.render();
                 }
                 Hit::Media(b) => widget_data::media_cmd(b),
+                Hit::Queue => {
+                    let (_, global_lc, _) = super::current_appearance();
+                    let hi = self
+                        .cfg
+                        .tiles
+                        .first()
+                        .filter(|t| t.accent != 0)
+                        .map_or(global_lc, |t| Widgets::shade(t.color(), 0.36));
+                    let (media, _) = widget_data::media(true);
+                    super::queue_panel::toggle(self.card(), self.u(), &self.cfg.glass, hi, media.as_ref());
+                    self.render();
+                }
             }
             return;
         }

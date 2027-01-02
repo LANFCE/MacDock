@@ -74,7 +74,7 @@ fn post(id: isize) {
     }
 }
 
-pub(super) fn notify() {
+pub(in crate::widgets) fn notify() {
     let receivers = targets();
     if receivers.tile != 0 {
         post(receivers.tile);

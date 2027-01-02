@@ -33,6 +33,8 @@ const ID_NOTEPAD: u32 = 1702;
 const ID_EDIT_NOTE: u32 = 1703;
 const ID_STOCK_QUERY: u32 = 1720;
 const ID_STOCK_SEARCH: u32 = 1721;
+const ID_STOCK_SAT: u32 = 1722;
+const ID_LYRIC_SIZE: u32 = 1723;
 const ID_STOCK_ADD: u32 = 1730; // + 0..5
 const ID_STOCK_ITEM: u32 = 1750; // + 4 * idx + (0 up, 1 down, 2 del)
 const ID_CLOSE: u32 = 110; // the traffic lights, as in Settings
@@ -47,6 +49,8 @@ pub struct EditWidgets {
     edit: Option<(u8, String)>,
     /// the scale while its slider is held
     scale_drag: Option<f32>,
+    stock_sat_drag: Option<u8>,
+    lyric_size_drag: Option<u8>,
     /// the corner was picked here (else a drag on the desktop owns it)
     pos_changed: bool,
     confirm_reset: bool,
@@ -73,6 +77,8 @@ impl EditWidgets {
             sel,
             edit: None,
             scale_drag: None,
+            stock_sat_drag: None,
+            lyric_size_drag: None,
             pos_changed: false,
             confirm_reset: false,
             seen: widget_cfg::saves(),
@@ -342,6 +348,7 @@ impl EditWidgets {
         let fields = Self::fields(&tile.kind);
         let notes = matches!(tile.kind.as_str(), "notes" | "tasks");
         let is_stocks = tile.kind == "stocks";
+        let is_media = tile.kind == "now_playing";
         let hits_n = if is_stocks && self.stock_searched { self.stock_hits.len().min(4).max(1) } else { 0 };
         let list_n = if is_stocks { self.stock_items.len().min(12) } else { 0 };
         let stocks_h = if is_stocks {
@@ -349,7 +356,12 @@ impl EditWidgets {
         } else {
             0.0
         };
-        let mut h = 64.0 + fields.len() as f32 * 58.0 + if notes { 46.0 } else { 0.0 } + stocks_h;
+        let top_h = if is_stocks { 66.0 } else { 64.0 };
+        let mut h = top_h
+            + if is_media { 54.0 } else { 0.0 }
+            + fields.len() as f32 * 58.0
+            + if notes { 46.0 } else { 0.0 }
+            + stocks_h;
         if tile.kind == "notes" {
             h += 38.0;
         }
@@ -357,19 +369,40 @@ impl EditWidgets {
             h += 40.0;
         }
         ui.fill(x, y, w, h, GROUP_R, white(0x0F));
-        ui.text(x + INSET, y + 10.0, t("Colour"), 12.0, 500, white(0xB0), 0.0);
-        let step = ((w - 2.0 * INSET) / ACCENTS.len() as f32).min(26.0);
-        for (j, _) in ACCENTS.iter().enumerate() {
-            let c = if j == 0 { widget_cfg::default_accent(&tile.kind) } else { ACCENTS[j] };
-            let (cx, cy) = (x + INSET + step * (j as f32 + 0.5), y + 42.0);
-            ui.hit(ID_SWATCH + j as u32, cx - step / 2.0, cy - 12.0, step, 24.0);
-            if tile.accent as usize == j {
-                ui.circle(cx, cy, 10.5, white(0xF0));
-                ui.circle(cx, cy, 8.5, (0x26, 0x26, 0x2A, 255));
+        let (cur_lyric_size, _, cur_stock_sat) = crate::widgets::current_appearance();
+        let mut fy = if is_stocks {
+            let sat = self.stock_sat_drag.unwrap_or(cur_stock_sat).clamp(20, 100);
+            let val = format!("{sat}%");
+            let vw = ui.text_w(&val, 12.0, 400);
+            ui.text(x + INSET, y + 10.0, t("Stock color saturation"), 12.0, 500, white(0xB0), 0.0);
+            ui.text(x + w - INSET - vw, y + 10.0, &val, 12.0, 400, white(0x8C), 0.0);
+            slider(ui, ID_STOCK_SAT, x + INSET, y + 34.0, w - 2.0 * INSET, (sat as f32 - 20.0) / 80.0);
+            y + 66.0
+        } else {
+            ui.text(x + INSET, y + 10.0, t("Colour"), 12.0, 500, white(0xB0), 0.0);
+            let step = ((w - 2.0 * INSET) / ACCENTS.len() as f32).min(26.0);
+            for (j, _) in ACCENTS.iter().enumerate() {
+                let c = if j == 0 { widget_cfg::default_accent(&tile.kind) } else { ACCENTS[j] };
+                let (cx, cy) = (x + INSET + step * (j as f32 + 0.5), y + 42.0);
+                ui.hit(ID_SWATCH + j as u32, cx - step / 2.0, cy - 12.0, step, 24.0);
+                if tile.accent as usize == j {
+                    ui.circle(cx, cy, 10.5, white(0xF0));
+                    ui.circle(cx, cy, 8.5, (0x26, 0x26, 0x2A, 255));
+                }
+                ui.circle(cx, cy, 7.5, (c.0, c.1, c.2, 255));
             }
-            ui.circle(cx, cy, 7.5, (c.0, c.1, c.2, 255));
-        }
-        let mut fy = y + 64.0;
+            let mut next_y = y + 64.0;
+            if is_media {
+                let sz = self.lyric_size_drag.unwrap_or(cur_lyric_size).clamp(60, 140);
+                let val = format!("{sz}%");
+                let vw = ui.text_w(&val, 12.0, 400);
+                ui.text(x + INSET, next_y, t("Lyric font size"), 12.0, 500, white(0xB0), 0.0);
+                ui.text(x + w - INSET - vw, next_y, &val, 12.0, 400, white(0x8C), 0.0);
+                slider(ui, ID_LYRIC_SIZE, x + INSET, next_y + 24.0, w - 2.0 * INSET, (sz as f32 - 60.0) / 80.0);
+                next_y += 54.0;
+            }
+            next_y
+        };
         for (f, (label, hint)) in fields.iter().enumerate() {
             ui.text(x + INSET, fy, t(label), 12.0, 500, white(0xB0), 0.0);
             let (focused, value) = match &self.edit {
@@ -602,6 +635,16 @@ impl Content for EditWidgets {
             self.commit_and_apply();
             let v = SCALE.0 + fx.clamp(0.0, 1.0) * (SCALE.1 - SCALE.0);
             self.scale_drag = Some((v * 20.0).round() / 20.0);
+        } else if id == ID_STOCK_SAT {
+            let v = (20.0 + fx.clamp(0.0, 1.0) * 80.0).round().clamp(20.0, 100.0) as u8;
+            self.stock_sat_drag = Some(v);
+            let (ls, lc, _) = crate::widgets::current_appearance();
+            crate::widgets::set_appearance(ls, lc, v);
+        } else if id == ID_LYRIC_SIZE {
+            let v = (60.0 + fx.clamp(0.0, 1.0) * 80.0).round().clamp(60.0, 140.0) as u8;
+            self.lyric_size_drag = Some(v);
+            let (_, lc, ss) = crate::widgets::current_appearance();
+            crate::widgets::set_appearance(v, lc, ss);
         }
     }
 
@@ -609,6 +652,20 @@ impl Content for EditWidgets {
         if id == ID_SCALE {
             let v = SCALE.0 + fx.clamp(0.0, 1.0) * (SCALE.1 - SCALE.0);
             self.scale_drag = Some((v * 20.0).round() / 20.0);
+        } else if id == ID_STOCK_SAT {
+            let v = (20.0 + fx.clamp(0.0, 1.0) * 80.0).round().clamp(20.0, 100.0) as u8;
+            if self.stock_sat_drag != Some(v) {
+                self.stock_sat_drag = Some(v);
+                let (ls, lc, _) = crate::widgets::current_appearance();
+                crate::widgets::set_appearance(ls, lc, v);
+            }
+        } else if id == ID_LYRIC_SIZE {
+            let v = (60.0 + fx.clamp(0.0, 1.0) * 80.0).round().clamp(60.0, 140.0) as u8;
+            if self.lyric_size_drag != Some(v) {
+                self.lyric_size_drag = Some(v);
+                let (_, lc, ss) = crate::widgets::current_appearance();
+                crate::widgets::set_appearance(v, lc, ss);
+            }
         }
     }
 
@@ -620,6 +677,28 @@ impl Content for EditWidgets {
                     self.cfg.scale = v;
                     self.apply();
                 }
+            }
+        } else if id == ID_STOCK_SAT {
+            self.drag(id, fx);
+            if let Some(v) = self.stock_sat_drag.take() {
+                let (ls, lc, _) = crate::widgets::current_appearance();
+                crate::widgets::set_appearance(ls, lc, v);
+                crate::push(crate::Ev::Settings(crate::fly_settings::Change::Set(
+                    crate::fly_settings::Key::StockSat,
+                    v as f64,
+                    true,
+                )));
+            }
+        } else if id == ID_LYRIC_SIZE {
+            self.drag(id, fx);
+            if let Some(v) = self.lyric_size_drag.take() {
+                let (_, lc, ss) = crate::widgets::current_appearance();
+                crate::widgets::set_appearance(v, lc, ss);
+                crate::push(crate::Ev::Settings(crate::fly_settings::Change::Set(
+                    crate::fly_settings::Key::LyricSize,
+                    v as f64,
+                    true,
+                )));
             }
         }
     }
