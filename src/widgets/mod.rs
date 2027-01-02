@@ -594,6 +594,7 @@ impl Widgets {
         let (tasks, tstamp) = if n_tasks { widget_data::tasks() } else { (Vec::new(), 0) };
         key += &format!(" n{nstamp} t{tstamp}");
         let mut weather = Vec::with_capacity(self.cfg.tiles.len());
+        let mut stocks = Vec::with_capacity(self.cfg.tiles.len());
         for tile in &self.cfg.tiles {
             if tile.kind == "weather" {
                 let (w, g) = widget_data::weather(&tile.text);
@@ -601,6 +602,13 @@ impl Widgets {
                 weather.push(w);
             } else {
                 weather.push(None);
+            }
+            if tile.kind == "stocks" {
+                let (board, g) = widget_data::stocks(&tile.text);
+                key += &format!(" s{g}");
+                stocks.push(Some(board));
+            } else {
+                stocks.push(None);
             }
         }
         if traffic {
@@ -623,7 +631,7 @@ impl Widgets {
             self.festive = crate::config::Config::load().festive(); // a new day
         }
         self.shown = key;
-        let d = Data { t, power, cpu: self.cpu, mem, dsk, media, ai, notes, tasks, task_version: tstamp, weather };
+        let d = Data { t, power, cpu: self.cpu, mem, dsk, media, ai, notes, tasks, task_version: tstamp, weather, stocks };
         let Some(mut pm) = self.draw_all(&d) else {
             self.shown.clear();
             return;

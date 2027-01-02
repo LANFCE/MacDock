@@ -632,7 +632,17 @@ fn data(n: usize, weather: Option<Result<Weather, String>>) -> Data {
         tasks,
         task_version: 0,
         weather: vec![weather; n],
+        stocks: vec![None; n],
     }
+}
+
+#[test]
+fn tall_stocks_packs_and_previews() {
+    let (placed, cols, rows) = crate::widget_cfg::pack(&[Size::Tall], 2);
+    assert_eq!(placed, vec![(0, 0, 2, 4)]);
+    assert_eq!((cols, rows), (2, 4));
+    let pm = preview("stocks").expect("stocks gallery preview");
+    assert!(pm.width() >= 164 && pm.height() >= 164);
 }
 
 thread_local! { static WX: std::cell::RefCell<Option<Weather>> = const { std::cell::RefCell::new(None) }; }

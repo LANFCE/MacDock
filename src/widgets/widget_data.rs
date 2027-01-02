@@ -35,6 +35,7 @@ pub(super) fn shutdown() {
 
 mod counters;
 mod note_file;
+mod stocks;
 mod task_file;
 #[cfg(test)]
 mod tests;
@@ -45,6 +46,7 @@ pub(crate) use crate::config::tasks_path;
 pub(super) use counters::readout;
 pub(super) use note_file::{edit_file, notes};
 pub(crate) use note_file::{notes_path, notes_saved};
+pub(crate) use stocks::{stocks, stocks_header, stocks_path, QuoteSource, StockBoard, StockQuote};
 pub(super) use task_file::{tasks, tasks_header, toggle_task};
 #[cfg(test)]
 pub(super) use weather::seed_rain;

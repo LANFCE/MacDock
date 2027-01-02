@@ -18,7 +18,7 @@ const GROUP_R: f32 = 10.0;
 const INSET: f32 = 12.0;
 const ROW_H: f32 = 36.0;
 
-const ID_TILE: u32 = 1000; // + 10 * tile + part (0 row, 1..=3 size, 4 up, 5 down, 6 remove)
+const ID_TILE: u32 = 1000; // + 10 * tile + part (0 row, 1..=4 size, 5 up, 6 down, 7 remove)
 const ID_SWATCH: u32 = 1400;
 const ID_FIELD: u32 = 1420;
 const ID_ADD: u32 = 1500;
@@ -112,6 +112,7 @@ impl EditWidgets {
         match kind {
             "countdown" => &[("Label", "Christmas"), ("Date", "MM-DD or YYYY-MM-DD")],
             "weather" => &[("City", "e.g. Jakarta")],
+            "stocks" => &[("Symbols", "JP.7203, JP.9984, US.NVDA")],
             _ => &[],
         }
     }
@@ -198,7 +199,7 @@ impl EditWidgets {
             ui.circle(x + INSET + 5.0, ry + ROW_H / 2.0, 5.0, (c.0, c.1, c.2, 255));
             // right to left: remove, down, up, then the size chips
             let mut bx = x + w - 8.0;
-            for (part, g, on) in [(6u32, '\u{E711}', true), (5, '\u{E70D}', i + 1 < n), (4, '\u{E70E}', i > 0)] {
+            for (part, g, on) in [(7u32, '\u{E711}', true), (6, '\u{E70D}', i + 1 < n), (5, '\u{E70E}', i > 0)] {
                 bx -= 24.0;
                 let over = on && ui.hit(id + part, bx, ry + 6.0, 24.0, ROW_H - 12.0);
                 if over {
@@ -211,7 +212,7 @@ impl EditWidgets {
                     10.0,
                     white(if !on {
                         0x30
-                    } else if part == 6 && over {
+                    } else if part == 7 && over {
                         0xFF
                     } else {
                         0xA8
@@ -255,6 +256,7 @@ impl EditWidgets {
             let sub = match tile.kind.as_str() {
                 "countdown" if !tile.text.trim().is_empty() => tile.text.trim().to_string(),
                 "weather" if !tile.text.trim().is_empty() => tile.text.trim().to_string(),
+                "stocks" if !tile.text.trim().is_empty() => tile.text.trim().to_string(),
                 _ => String::new(),
             };
             let nx = x + INSET + 18.0;
@@ -325,7 +327,7 @@ impl EditWidgets {
         let tile = self.cfg.tiles[i].clone();
         let mut y = Self::header(ui, x, y, widget_cfg::kind_name(&tile.kind));
         let fields = Self::fields(&tile.kind);
-        let notes = matches!(tile.kind.as_str(), "notes" | "tasks");
+        let notes = matches!(tile.kind.as_str(), "notes" | "tasks" | "stocks");
         let mut h = 64.0 + fields.len() as f32 * 58.0 + if notes { 46.0 } else { 0.0 };
         if tile.kind == "notes" {
             h += 38.0;
@@ -552,6 +554,7 @@ impl Content for EditWidgets {
                 match self.sel.and_then(|i| self.cfg.tiles.get(i)).map(|t| t.kind.as_str()) {
                     Some("tasks") => widget_data::edit_file(&widget_data::tasks_path(), widget_data::tasks_header()),
                     Some("notes") => widget_data::edit_file(&widget_data::notes_path(), ""),
+                    Some("stocks") => widget_data::edit_file(&widget_data::stocks_path(), widget_data::stocks_header()),
                     _ => {}
                 }
                 false
@@ -563,15 +566,15 @@ impl Content for EditWidgets {
                         self.sel = if self.sel == Some(i) { None } else { Some(i) };
                         false
                     }
-                    1..=3 => {
+                    1..=4 => {
                         let sz = Size::ALL[part as usize - 1];
                         let ch = self.cfg.tiles[i].size != sz;
                         self.cfg.resize_group(i, sz);
                         self.sel = Some(i);
                         ch
                     }
-                    4 | 5 => {
-                        let j = if part == 4 { i.wrapping_sub(1) } else { i + 1 };
+                    5 | 6 => {
+                        let j = if part == 5 { i.wrapping_sub(1) } else { i + 1 };
                         if j < n {
                             self.cfg.tiles.swap(i, j);
                             self.sel = Some(j);
@@ -580,7 +583,7 @@ impl Content for EditWidgets {
                             false
                         }
                     }
-                    6 => {
+                    7 => {
                         crate::widgets::preserve_positions(&mut self.cfg);
                         self.cfg.tiles.remove(i);
                         self.sel = match self.sel {

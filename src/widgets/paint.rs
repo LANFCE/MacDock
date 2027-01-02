@@ -11,7 +11,7 @@ use windows::Win32::Foundation::{HWND, SYSTEMTIME};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use super::dates::{civil, countdown_target, days_in, weekday, DAYS, MONTHS};
-use super::widget_data::{self, Media, Weather};
+use super::widget_data::{self, Media, QuoteSource, StockBoard, StockQuote, Weather};
 use super::{Hit, Spot, Widgets, RADIUS, TILE};
 use crate::gfx::{self, Font};
 use crate::i18n::t as tr;
@@ -40,6 +40,8 @@ pub(super) struct Data {
     pub(super) task_version: u64,
     /// per tile, for weather tiles
     pub(super) weather: Vec<Option<Result<Weather, String>>>,
+    /// per tile, for stocks tiles
+    pub(super) stocks: Vec<Option<StockBoard>>,
 }
 
 // Gallery previews are generated once per editor, with local samples and no data workers.
@@ -95,6 +97,36 @@ pub fn preview(kind: &str) -> Option<Pixmap> {
         tasks: tasks.iter().enumerate().map(|(i, s)| (i == 0, s.to_string())).collect(),
         task_version: 0,
         weather: vec![Some(Ok(weather))],
+        stocks: vec![Some(StockBoard {
+            opend_active: false,
+            updated_hhmm: "14:30".into(),
+            items: vec![
+                StockQuote {
+                    symbol: "JP.7203".into(),
+                    display_code: "7203".into(),
+                    name: if zh { "丰田汽车" } else { "Toyota" }.into(),
+                    market: "JP".into(),
+                    currency: "JPY".into(),
+                    price: Some(3627.0),
+                    prev_close: Some(3554.0),
+                    change_pct: Some(2.05),
+                    spark: vec![3554., 3568., 3580., 3574., 3605., 3618., 3627.],
+                    source: QuoteSource::Live,
+                },
+                StockQuote {
+                    symbol: "US.NVDA".into(),
+                    display_code: "NVDA".into(),
+                    name: if zh { "英伟达" } else { "NVIDIA" }.into(),
+                    market: "US".into(),
+                    currency: "USD".into(),
+                    price: Some(134.85),
+                    prev_close: Some(136.67),
+                    change_pct: Some(-1.33),
+                    spark: vec![136.7, 136.2, 135.8, 135.9, 135.1, 134.85],
+                    source: QuoteSource::Live,
+                },
+            ],
+        })],
     };
     w.draw_all(&data)
 }
@@ -400,6 +432,7 @@ impl Widgets {
                 "notes" => self.draw_notes(&mut pm, i, r, d),
                 "tasks" => self.draw_tasks(&mut pm, i, r, d),
                 "weather" => self.draw_weather(&mut pm, i, r, d),
+                "stocks" => self.draw_stocks(&mut pm, i, r, d),
                 _ => {}
             }
         }
@@ -1547,5 +1580,230 @@ impl Widgets {
         self.text_fit(pm, condition, 13. * fk, 600, WHITE, 250, x + pad, y + h - pad - 38. * u * fk, 0, w - 2. * pad);
         self.text_fit(pm, &next, 11.5 * fk, 500, WHITE, 228, x + pad, y + h - pad - 20. * u * fk, 0, w - 2. * pad);
         range(pm, x + pad, w - 2. * pad, y + h - pad + 2. * u);
+    }
+
+    fn draw_stocks(&mut self, pm: &mut Pixmap, i: usize, r: (f32, f32, f32, f32), d: &Data) {
+        let (x, y, w, h) = r;
+        let u = self.u();
+        let pad = 14.0 * u;
+        let zh = crate::i18n::lang() == crate::i18n::Lang::ZhCn;
+        let Some(board) = d.stocks.get(i).and_then(Option::as_ref) else { return };
+
+        let compact = w < 220.0 * u && h < 220.0 * u;
+        let tall = h > 420.0 * u;
+        let has_header = h > 220.0 * u;
+        let has_footer = tall;
+
+        let mut top = y + pad;
+        if has_header {
+            let title = if zh { "自选行情" } else { "Stocks" };
+            let acc = self.accent(i);
+            dot(pm, x + pad + 4.0 * u, top + 9.0 * u, 3.8 * u, if board.opend_active { GREEN } else { acc }, 0xF0);
+            self.text(pm, title, 14.0, 700, WHITE, 0xF5, x + pad + 13.0 * u, top, 0);
+
+            let badge = if board.opend_active {
+                if board.updated_hhmm.is_empty() {
+                    if zh { "moomoo 实时".to_string() } else { "moomoo LIVE".to_string() }
+                } else if zh {
+                    format!("moomoo 实时 · {}", board.updated_hhmm)
+                } else {
+                    format!("moomoo · {}", board.updated_hhmm)
+                }
+            } else if !board.updated_hhmm.is_empty() {
+                if zh { format!("行情 · {}", board.updated_hhmm) } else { format!("Live · {}", board.updated_hhmm) }
+            } else if zh {
+                "加载中…".to_string()
+            } else {
+                "Loading…".to_string()
+            };
+            let bw = self.text_w(&badge, 10.5, 600) + 12.0 * u;
+            let bh = 18.0 * u;
+            let bx = x + w - pad - bw;
+            let bg_col = if board.opend_active { GREEN } else { WHITE };
+            let bg_a = if board.opend_active { 0x40 } else { 0x1E };
+            fill_rr(pm, bx, top + 0.5 * u, bw, bh, 9.0 * u, bg_col, bg_a);
+            self.text(
+                pm,
+                &badge,
+                10.5,
+                600,
+                if board.opend_active { (0x98, 0xFF, 0xB0) } else { WHITE },
+                0xDC,
+                bx + bw / 2.0,
+                top + 2.5 * u,
+                1,
+            );
+            top += 28.0 * u;
+            line(pm, x + pad, top - 2.0 * u, x + w - pad, top - 2.0 * u, (1.0 * u).max(1.0), WHITE, 0x1C);
+            top += 4.0 * u;
+        }
+
+        let footer_h = if has_footer { 22.0 * u } else { 0.0 };
+        let avail_h = (y + h - pad - footer_h - top).max(20.0 * u);
+        let target_row_h = if compact {
+            62.0 * u
+        } else if tall {
+            58.0 * u
+        } else {
+            50.0 * u
+        };
+        let max_rows = ((avail_h / target_row_h).floor() as usize).clamp(1, board.items.len().max(1));
+        let shown_n = board.items.len().min(max_rows);
+        if shown_n == 0 {
+            let empty = if zh { "点击添加自选股" } else { "Click to edit watchlist" };
+            self.text_fit(pm, empty, 13.0, 500, WHITE, 0x99, x + w / 2.0, top + avail_h / 2.0 - 8.0 * u, 1, w - 2.0 * pad);
+            return;
+        }
+        let row_h = (avail_h / shown_n as f32).min(if tall { 72.0 * u } else { 68.0 * u });
+
+        let fmt_price = |p: f64, cur: &str| -> String {
+            let abs = p.abs();
+            let raw = if cur == "JPY" && abs >= 1000.0 {
+                format!("{:.0}", p)
+            } else if abs >= 10000.0 {
+                format!("{:.0}", p)
+            } else {
+                format!("{:.2}", p)
+            };
+            let (int_part, frac) = raw.split_once('.').map_or((raw.as_str(), ""), |(a, b)| (a, b));
+            let neg = int_part.starts_with('-');
+            let digits = int_part.trim_start_matches('-');
+            let mut with_commas = String::with_capacity(digits.len() + 4);
+            for (idx, ch) in digits.chars().rev().enumerate() {
+                if idx > 0 && idx % 3 == 0 {
+                    with_commas.push(',');
+                }
+                with_commas.push(ch);
+            }
+            let int_fmt: String = with_commas.chars().rev().collect();
+            let prefix = if neg { "-" } else { "" };
+            if frac.is_empty() {
+                format!("{prefix}{int_fmt}")
+            } else {
+                format!("{prefix}{int_fmt}.{frac}")
+            }
+        };
+
+        let inner_w = w - 2.0 * pad;
+        let show_spark = w >= 240.0 * u;
+
+        for (idx, item) in board.items.iter().take(shown_n).enumerate() {
+            let ry = top + idx as f32 * row_h;
+            let mid_y = ry + row_h * 0.5;
+            if idx > 0 {
+                line(pm, x + pad, ry, x + w - pad, ry, (0.8 * u).max(1.0), WHITE, 0x16);
+            }
+
+            let pct = item.change_pct;
+            let up = pct.unwrap_or(0.0) >= 0.0;
+            let tint = match item.source {
+                QuoteSource::Loading => (0x98, 0x98, 0x9D),
+                _ if up => GREEN,
+                _ => RED,
+            };
+
+            let right_w = if compact { 66.0 * u } else { 88.0 * u };
+            let spark_w = if show_spark { (inner_w * 0.25).clamp(58.0 * u, 84.0 * u) } else { 0.0 };
+            let left_w = (inner_w - right_w - spark_w - if show_spark { 14.0 * u } else { 6.0 * u }).max(52.0 * u);
+
+            // Left column: symbol + subtitle (name / market)
+            let code_y = mid_y - 16.5 * u;
+            self.text_fit(pm, &item.display_code, 14.0, 700, WHITE, 0xF8, x + pad, code_y, 0, left_w);
+            let sub = if !item.name.is_empty() {
+                item.name.clone()
+            } else {
+                item.market.clone()
+            };
+            self.text_fit(pm, &sub, 11.0, 400, WHITE, 0x8C, x + pad, mid_y + 2.5 * u, 0, left_w);
+
+            // Middle column: intraday sparkline
+            if show_spark && item.spark.len() >= 2 {
+                let sx = x + pad + left_w + 6.0 * u;
+                let sy = ry + row_h * 0.22;
+                let sh = (row_h * 0.56).max(16.0 * u);
+                let mut lo = item.spark.iter().copied().fold(f32::INFINITY, f32::min);
+                let mut hi = item.spark.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                if let Some(prev) = item.prev_close {
+                    lo = lo.min(prev as f32);
+                    hi = hi.max(prev as f32);
+                }
+                let span = (hi - lo).max(1e-4);
+                // Baseline at previous close
+                if let Some(prev) = item.prev_close {
+                    let py = sy + sh * (1.0 - (prev as f32 - lo) / span);
+                    line(pm, sx, py, sx + spark_w, py, (0.9 * u).max(1.0), WHITE, 0x34);
+                }
+                let mut pb = PathBuilder::new();
+                let mut fill_pb = PathBuilder::new();
+                let last = (item.spark.len() - 1) as f32;
+                for (j, &val) in item.spark.iter().enumerate() {
+                    let px = sx + spark_w * (j as f32 / last);
+                    let py = sy + sh * (1.0 - (val - lo) / span);
+                    if j == 0 {
+                        pb.move_to(px, py);
+                        fill_pb.move_to(px, sy + sh);
+                        fill_pb.line_to(px, py);
+                    } else {
+                        pb.line_to(px, py);
+                        fill_pb.line_to(px, py);
+                    }
+                }
+                fill_pb.line_to(sx + spark_w, sy + sh);
+                fill_pb.close();
+                if let Some(area) = fill_pb.finish() {
+                    let mut fp = Paint { anti_alias: true, ..Default::default() };
+                    if let Some(grad) = LinearGradient::new(
+                        Point::from_xy(0.0, sy),
+                        Point::from_xy(0.0, sy + sh),
+                        vec![GradientStop::new(0.0, col(tint, 0x44)), GradientStop::new(1.0, col(tint, 0x00))],
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    ) {
+                        fp.shader = grad;
+                        pm.fill_path(&area, &fp, FillRule::Winding, Transform::identity(), None);
+                    }
+                }
+                if let Some(path) = pb.finish() {
+                    pm.stroke_path(
+                        &path,
+                        &paint(tint, 0xF0),
+                        &Stroke { width: (1.6 * u).max(1.2), line_cap: LineCap::Round, ..Default::default() },
+                        Transform::identity(),
+                        None,
+                    );
+                }
+            }
+
+            // Right column: price + colored percentage pill
+            let rx = x + w - pad;
+            let price_str = match item.price {
+                Some(p) => fmt_price(p, &item.currency),
+                None => "—".into(),
+            };
+            self.text_fit(pm, &price_str, 13.5, 600, WHITE, 0xF8, rx, code_y, 2, right_w);
+
+            let pct_str = match pct {
+                Some(v) if v >= 0.0 => format!("+{v:.2}%"),
+                Some(v) => format!("{v:.2}%"),
+                None => "…".into(),
+            };
+            let pill_w = if compact { 56.0 * u } else { 64.0 * u };
+            let pill_h = 18.0 * u;
+            let pill_y = mid_y + 2.0 * u;
+            fill_rr(pm, rx - pill_w, pill_y, pill_w, pill_h, 5.5 * u, tint, 0xD8);
+            self.text_fit(pm, &pct_str, 10.5, 700, WHITE, 0xFF, rx - pill_w / 2.0, pill_y + 2.2 * u, 1, pill_w - 6.0 * u);
+        }
+
+        if has_footer {
+            let fy = y + h - pad - 15.0 * u;
+            let foot = if board.opend_active {
+                if zh { "已连接 moomoo OpenD · 点击编辑自选股" } else { "moomoo OpenD live · Click to edit" }
+            } else if zh {
+                "点击编辑 stocks.txt · 支持 moomoo OpenD 实时接入"
+            } else {
+                "Click to edit stocks.txt · moomoo OpenD ready"
+            };
+            self.text_fit(pm, foot, 10.5, 400, WHITE, 0x6E, x + w / 2.0, fy, 1, inner_w);
+        }
     }
 }

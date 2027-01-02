@@ -50,6 +50,7 @@ impl Widgets {
             "traffic" => crate::shell::launch("ms-settings:network-status"),
             "notes" => crate::notes::open(),
             "tasks" => widget_data::edit_file(&widget_data::tasks_path(), widget_data::tasks_header()),
+            "stocks" => widget_data::edit_file(&widget_data::stocks_path(), widget_data::stocks_header()),
             "weather" if !tile.text.trim().is_empty() => crate::shell::launch("bingweather:"),
             "weather" | "countdown" => {
                 crate::push(crate::Ev::Settings(crate::fly_settings::Change::EditWidgets(self.index)))

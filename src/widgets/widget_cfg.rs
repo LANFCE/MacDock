@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 /// (id, name shown in menus, default size)
-pub const KINDS: [(&str, &str, Size); 14] = [
+pub const KINDS: [(&str, &str, Size); 15] = [
     ("clock", "Analog Clock", Size::Small),
     ("digital_clock", "Digital Clock", Size::Small),
     ("date", "Date", Size::Small),
@@ -21,6 +21,7 @@ pub const KINDS: [(&str, &str, Size); 14] = [
     ("weather", "Weather", Size::Small),
     ("storage", "Storage", Size::Wide),
     ("traffic", "Network Speed", Size::Small),
+    ("stocks", "Stocks", Size::Tall),
 ];
 
 pub fn kind_name(id: &str) -> &'static str {
@@ -47,7 +48,7 @@ pub fn default_accent(kind: &str) -> (u8, u8, u8) {
     ACCENTS[match kind {
         "clock" | "digital_clock" | "ai_usage" => 2,
         "date" | "month" | "countdown" => 1,
-        "battery" => 4,
+        "battery" | "stocks" => 4,
         "now_playing" => 9,
         "notes" => 3,
         _ => 6,
@@ -59,10 +60,11 @@ pub enum Size {
     Small,
     Wide,
     Large,
+    Tall,
 }
 
 impl Size {
-    pub const ALL: [Size; 3] = [Size::Small, Size::Wide, Size::Large];
+    pub const ALL: [Size; 4] = [Size::Small, Size::Wide, Size::Large, Size::Tall];
 
     /// (columns, rows) of grid cells
     pub fn cells(self) -> (usize, usize) {
@@ -70,6 +72,7 @@ impl Size {
             Size::Small => (1, 1),
             Size::Wide => (2, 1),
             Size::Large => (2, 2),
+            Size::Tall => (2, 4),
         }
     }
     pub fn code(self) -> &'static str {
@@ -77,6 +80,7 @@ impl Size {
             Size::Small => "s",
             Size::Wide => "w",
             Size::Large => "l",
+            Size::Tall => "t",
         }
     }
     pub fn name(self) -> &'static str {
@@ -84,12 +88,14 @@ impl Size {
             Size::Small => "Small",
             Size::Wide => "Wide",
             Size::Large => "Large",
+            Size::Tall => "Tall",
         }
     }
     fn parse(s: &str) -> Size {
         match s {
             "w" | "wide" => Size::Wide,
             "l" | "large" => Size::Large,
+            "t" | "tall" => Size::Tall,
             _ => Size::Small,
         }
     }
