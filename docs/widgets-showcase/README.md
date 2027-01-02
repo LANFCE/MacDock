@@ -39,6 +39,10 @@
 
 ![正在播放（2×1 折行同步歌词 + 左对齐控制键 + 右对齐 ≡）与右侧展开的 1×1 播放列表卡片](https://raw.githubusercontent.com/LANFCE/MacDock/custom/v1.0.1-port/docs/widgets-showcase/03_widget_music_playlist.png)
 
+> 播放列表平滑展开 → 滚轮滚动 → 平滑收回实录动图（24fps）：
+>
+> ![点击 ≡ 展开播放列表、滚轮滚动与平滑收回动图](https://raw.githubusercontent.com/LANFCE/MacDock/custom/v1.0.1-port/docs/widgets-showcase/playlist_toggle_demo.gif)
+
 ### 4. 新增「自选行情（Stocks）」小组件：分时走势图 + 饱和度可调 + 内置图形化搜索管理
 - 适配 `1×1` 至 `4×2` 全五档尺寸（推荐 `3×2` 或 `2×2`），展示标的简称、当日 5 分钟分时走势图（带昨收虚线基准）、实时价与柔和低饱和度红绿涨跌胶囊，界面无冗余底栏。
 - **内置图形化自选股管理**：点击行情卡片直达「编辑小组件」，无需手动改文本文件，即可直接在面板内**按中文名或代码实时搜索**（如输入 `苹果` / `AAPL` / `7203`），一键添加、上下排序或删除；在「编辑小组件」顶部也直接提供 **「行情颜色饱和度（`20%–100%`）」** 实时滑块。
