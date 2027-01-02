@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "name": "MacDock Playlist Bridge",
+  "slug": "macdock-playlist-bridge",
+  "version": "1.0.0",
+  "author": "LANFCE",
+  "ncm3-compatible": true,
+  "description": "Silent local file-based track switching bridge for MacDock desktop widget playlist.",
+  "betterncm_version": ">=1.0.0",
+  "injects": {
+    "Main": [
+      {
+        "file": "index.js"
+      }
+    ]
+  }
+}

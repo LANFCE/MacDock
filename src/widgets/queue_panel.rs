@@ -1,4 +1,4 @@
-//! 音乐小组件右侧展开的 1×1「接下来播放」队列卡片，支持平滑滑出/收回动画。
+//! 音乐小组件右侧展开的 1×1「播放列表」磨砂玻璃卡片：读取完整歌单、支持滚轮滚动与点击切歌、平滑滑出/收回动画。
 use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -7,31 +7,37 @@ use tiny_skia::{FillRule, Pixmap, PixmapPaint, Transform};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::paint::{col, dot, line, paint, Rgb, WHITE};
-use super::widget_data::{self, Media};
+use super::paint::{dot, fill_rr, line, paint, Rgb, WHITE};
+use super::widget_data::{self, Media, PlaylistState};
 use super::{FROST_RADIUS, GAP, MARGIN, RAISED, RADIUS, TILE};
 use crate::gfx::{self, Font, Surface};
 
 const TIMER_ANIM: usize = 1;
 const OPEN_MS: f32 = 220.0;
 const CLOSE_MS: f32 = 175.0;
+const ROW_DIP: f32 = 29.0;
 
 struct QueuePanel {
     hwnd: HWND,
     target_pos: (i32, i32),
-    slide_from: i32, // horizontal pixel offset at t=0 (slides from anchor edge)
+    slide_from: i32,
     size: (u32, u32),
     u: f32,
-    style: String,
     lyric_hi: Rgb,
+    glass_bg: Option<Pixmap>,
     surface: Option<Surface>,
     frame: Option<Pixmap>,
+    playlist: PlaylistState,
+    scroll_px: f32,
+    hover: Option<usize>,
+    tracking_mouse: bool,
     closing: bool,
     started: Instant,
-    progress: f32, // 0..1 visible fraction
-    last_key: String,
+    progress: f32,
 }
 
 thread_local! {
@@ -53,6 +59,12 @@ fn ensure_class() {
     });
 }
 
+fn client_pt(lp: LPARAM) -> (f32, f32) {
+    let x = (lp.0 & 0xFFFF) as i16 as f32;
+    let y = ((lp.0 >> 16) & 0xFFFF) as i16 as f32;
+    (x, y)
+}
+
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER if wp.0 == TIMER_ANIM => {
@@ -65,8 +77,83 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             p.hwndInsertAfter = if RAISED.with(|r| r.get()) { HWND_TOPMOST } else { HWND_BOTTOM };
             p.flags &= !SWP_NOZORDER;
         }
-        WM_LBUTTONUP | WM_RBUTTONUP => {
-            // 点击队列卡片本身也可柔和收回
+        WM_MOUSEWHEEL => {
+            let delta = ((wp.0 >> 16) & 0xFFFF) as i16 as f32;
+            PANEL.with(|cell| {
+                if let Some(p) = cell.borrow_mut().as_mut().filter(|p| !p.closing) {
+                    let step = -(delta / 120.0) * (ROW_DIP * p.u * 1.4);
+                    let max_s = p.max_scroll();
+                    let next = (p.scroll_px + step).clamp(0.0, max_s);
+                    if (next - p.scroll_px).abs() > 0.2 {
+                        p.scroll_px = next;
+                        // 滚动后同步刷新鼠标悬停行
+                        let mut pt = POINT::default();
+                        if GetCursorPos(&mut pt).is_ok() {
+                            p.hover = p.hit_track((pt.x - p.target_pos.0) as f32, (pt.y - p.target_pos.1) as f32);
+                        }
+                        p.rebuild_and_present();
+                    }
+                }
+            });
+            return LRESULT(0);
+        }
+        WM_MOUSEMOVE => {
+            let (mx, my) = client_pt(lp);
+            PANEL.with(|cell| {
+                if let Some(p) = cell.borrow_mut().as_mut().filter(|p| !p.closing) {
+                    if !p.tracking_mouse {
+                        let mut tme = TRACKMOUSEEVENT {
+                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE,
+                            hwndTrack: h,
+                            dwHoverTime: 0,
+                        };
+                        let _ = TrackMouseEvent(&mut tme);
+                        p.tracking_mouse = true;
+                    }
+                    let nh = p.hit_track(mx, my);
+                    if nh != p.hover {
+                        p.hover = nh;
+                        p.rebuild_and_present();
+                    }
+                }
+            });
+            return LRESULT(0);
+        }
+        WM_MOUSELEAVE => {
+            PANEL.with(|cell| {
+                if let Some(p) = cell.borrow_mut().as_mut().filter(|p| !p.closing) {
+                    p.tracking_mouse = false;
+                    if p.hover.take().is_some() {
+                        p.rebuild_and_present();
+                    }
+                }
+            });
+            return LRESULT(0);
+        }
+        WM_SETCURSOR => {
+            let on_row = PANEL.with(|cell| cell.borrow().as_ref().is_some_and(|p| p.hover.is_some()));
+            let cur = LoadCursorW(None, if on_row { IDC_HAND } else { IDC_ARROW }).unwrap_or_default();
+            SetCursor(cur);
+            return LRESULT(1);
+        }
+        WM_LBUTTONUP => {
+            let (mx, my) = client_pt(lp);
+            let clicked = PANEL.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let p = guard.as_mut().filter(|p| !p.closing)?;
+                let idx = p.hit_track(mx, my)?;
+                let track = p.playlist.tracks.get(idx)?.clone();
+                p.playlist.current = Some(idx);
+                p.rebuild_and_present();
+                Some((track.id, idx))
+            });
+            if let Some((id, idx)) = clicked {
+                widget_data::play_playlist_track(id, idx);
+            }
+            return LRESULT(0);
+        }
+        WM_RBUTTONUP => {
             close_animated();
             return LRESULT(0);
         }
@@ -106,13 +193,16 @@ pub(super) fn close_animated() {
 pub(super) fn refresh_if_open(media: Option<&Media>, lyric_hi: Rgb) {
     PANEL.with(|cell| {
         if let Some(p) = cell.borrow_mut().as_mut().filter(|p| !p.closing) {
-            let items = widget_data::upcoming_queue(media);
-            let key = format!("{lyric_hi:?}|{items:?}");
-            if key != p.last_key {
+            let next = widget_data::full_playlist(media);
+            if next != p.playlist || lyric_hi != p.lyric_hi {
+                let song_changed = next.current != p.playlist.current;
+                p.playlist = next;
                 p.lyric_hi = lyric_hi;
-                p.last_key = key;
-                p.frame = render_card(p.target_pos, p.size, p.u, &p.style, lyric_hi, &items);
-                p.present_current();
+                p.scroll_px = p.scroll_px.clamp(0.0, p.max_scroll());
+                if song_changed {
+                    p.ensure_current_visible();
+                }
+                p.rebuild_and_present();
             }
         }
     });
@@ -146,7 +236,7 @@ pub(super) fn toggle(anchor_card: RECT, u: f32, style: &str, lyric_hi: Rgb, medi
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             w!("MacDockQueue"),
-            w!("Up Next"),
+            w!("Playlist"),
             WS_POPUP,
             target_pos.0 + slide_from,
             target_pos.1,
@@ -161,25 +251,30 @@ pub(super) fn toggle(anchor_card: RECT, u: f32, style: &str, lyric_hi: Rgb, medi
         return;
     };
 
-    let items = widget_data::upcoming_queue(media);
-    let key = format!("{lyric_hi:?}|{items:?}");
-    let frame = render_card(target_pos, (win_w, win_h), u, style, lyric_hi, &items);
+    let playlist = widget_data::full_playlist(media);
+    let glass_bg = build_glass(target_pos, (win_w, win_h), u, style);
     let mut panel = QueuePanel {
         hwnd,
         target_pos,
         slide_from,
         size: (win_w, win_h),
         u,
-        style: style.to_string(),
         lyric_hi,
+        glass_bg,
         surface: Surface::new(win_w, win_h),
-        frame,
+        frame: None,
+        playlist,
+        scroll_px: 0.0,
+        hover: None,
+        tracking_mouse: false,
         closing: false,
         started: Instant::now(),
         progress: 0.0,
-        last_key: key,
     };
-    panel.present_current();
+    if let Some(cur) = panel.playlist.current {
+        panel.scroll_px = (cur as f32 * ROW_DIP * u).clamp(0.0, panel.max_scroll());
+    }
+    panel.rebuild_and_present();
     unsafe {
         let after = if RAISED.with(|r| r.get()) { HWND_TOPMOST } else { HWND_BOTTOM };
         let _ = SetWindowPos(hwnd, after, target_pos.0 + slide_from, target_pos.1, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
@@ -196,7 +291,6 @@ fn tick() {
             let elapsed = p.started.elapsed().as_secs_f32() * 1000.0;
             if p.closing {
                 let t = (elapsed / CLOSE_MS).clamp(0.0, 1.0);
-                // Ease-in cubic retract
                 p.progress = 1.0 - t * t * t;
                 p.present_current();
                 if t >= 1.0 {
@@ -204,7 +298,6 @@ fn tick() {
                 }
             } else {
                 let t = (elapsed / OPEN_MS).clamp(0.0, 1.0);
-                // Ease-out cubic slide-in
                 let inv = 1.0 - t;
                 p.progress = 1.0 - inv * inv * inv;
                 p.present_current();
@@ -222,6 +315,56 @@ fn tick() {
 }
 
 impl QueuePanel {
+    fn viewport(&self) -> (f32, f32, f32, f32) {
+        let u = self.u;
+        let x = MARGIN * u;
+        let y = MARGIN * u;
+        let w = TILE * u;
+        let h = TILE * u;
+        let pad = 12.0 * u;
+        let top = y + pad + 24.0 * u;
+        let bot = y + h - pad;
+        (x + pad, top, (w - 2.0 * pad).max(40.0 * u), (bot - top).max(24.0 * u))
+    }
+
+    fn max_scroll(&self) -> f32 {
+        let (_, _, _, vh) = self.viewport();
+        let total = self.playlist.tracks.len() as f32 * ROW_DIP * self.u;
+        (total - vh).max(0.0)
+    }
+
+    fn ensure_current_visible(&mut self) {
+        let Some(cur) = self.playlist.current else { return };
+        let (_, _, _, vh) = self.viewport();
+        let rh = ROW_DIP * self.u;
+        let top = cur as f32 * rh;
+        let bot = top + rh;
+        if top < self.scroll_px {
+            self.scroll_px = top.clamp(0.0, self.max_scroll());
+        } else if bot > self.scroll_px + vh {
+            self.scroll_px = (bot - vh).clamp(0.0, self.max_scroll());
+        }
+    }
+
+    fn hit_track(&self, mx: f32, my: f32) -> Option<usize> {
+        let (vx, vy, vw, vh) = self.viewport();
+        if mx < vx || mx > vx + vw || my < vy || my > vy + vh {
+            return None;
+        }
+        let rh = ROW_DIP * self.u;
+        let idx = ((my - vy + self.scroll_px) / rh).floor() as isize;
+        if idx >= 0 && (idx as usize) < self.playlist.tracks.len() {
+            Some(idx as usize)
+        } else {
+            None
+        }
+    }
+
+    fn rebuild_and_present(&mut self) {
+        self.frame = self.render_frame();
+        self.present_current();
+    }
+
     fn present_current(&mut self) {
         let (Some(sf), Some(frame)) = (self.surface.as_mut(), self.frame.as_ref()) else { return };
         if sf.bytes().len() != frame.data().len() {
@@ -231,6 +374,122 @@ impl QueuePanel {
         let alpha = (self.progress.clamp(0.0, 1.0) * 255.0).round() as u8;
         let dx = ((1.0 - self.progress.clamp(0.0, 1.0)) * self.slide_from as f32).round() as i32;
         let _ = sf.try_present(self.hwnd, self.target_pos.0 + dx, self.target_pos.1, alpha);
+    }
+
+    fn render_frame(&self) -> Option<Pixmap> {
+        let mut pm = match self.glass_bg.as_ref() {
+            Some(bg) => bg.clone(),
+            None => Pixmap::new(self.size.0, self.size.1)?,
+        };
+        let u = self.u;
+        let x = MARGIN * u;
+        let y = MARGIN * u;
+        let w = TILE * u;
+        let pad = 12.0 * u;
+        let zh = crate::i18n::lang() == crate::i18n::Lang::ZhCn;
+
+        // 标题栏：「播放列表」 + 右侧进度计数（如 1/84）
+        let header = if zh { "播放列表" } else { "Playlist" };
+        dot(&mut pm, x + pad + 3.5 * u, y + pad + 7.5 * u, 3.0 * u, self.lyric_hi, 0xEC);
+        let count_str = if self.playlist.tracks.is_empty() {
+            String::new()
+        } else if let Some(cur) = self.playlist.current {
+            format!("{}/{}", cur + 1, self.playlist.tracks.len())
+        } else {
+            format!("{}", self.playlist.tracks.len())
+        };
+        let count_w = if count_str.is_empty() {
+            0.0
+        } else {
+            let font = Font { face: gfx::ui_face(), px: (9.5 * u).round().max(1.0) as i32, weight: 500 };
+            let cw = gfx::widget_width(&count_str, font);
+            draw_text(&mut pm, u, &count_str, 9.5, 500, WHITE, 0x7A, x + w - pad - cw, y + pad + 1.5 * u, cw + 4.0 * u);
+            cw + 6.0 * u
+        };
+        draw_text(
+            &mut pm,
+            u,
+            header,
+            11.5,
+            700,
+            WHITE,
+            0xF2,
+            x + pad + 11.0 * u,
+            y + pad,
+            w - 2.0 * pad - 12.0 * u - count_w,
+        );
+        let div_y = y + pad + 20.0 * u;
+        line(&mut pm, x + pad, div_y, x + w - pad, div_y, (0.9 * u).max(1.0), WHITE, 0x20);
+
+        // 可滚动列表视口（离屏裁剪绘制，杜绝文字溢出圆角外框）
+        let (vx, vy, vw, vh) = self.viewport();
+        let vp_w = vw.round().max(1.0) as u32;
+        let vp_h = vh.round().max(1.0) as u32;
+        let mut vp = Pixmap::new(vp_w, vp_h)?;
+
+        if self.playlist.tracks.is_empty() {
+            let msg = if zh { "暂无播放列表" } else { "Playlist empty" };
+            draw_text(&mut vp, u, msg, 11.0, 400, WHITE, 0x7A, 2.0 * u, vh * 0.36, vw - 4.0 * u);
+        } else {
+            let rh = ROW_DIP * u;
+            let max_s = self.max_scroll();
+            let has_sb = max_s > 0.5;
+            let sb_reserve = if has_sb { 6.0 * u } else { 0.0 };
+            let content_w = (vw - sb_reserve).max(40.0 * u);
+            let first = (self.scroll_px / rh).floor().max(0.0) as usize;
+            let last = (((self.scroll_px + vh) / rh).ceil() as usize + 1).min(self.playlist.tracks.len());
+
+            for idx in first..last {
+                let track = &self.playlist.tracks[idx];
+                let ry = idx as f32 * rh - self.scroll_px;
+                let is_cur = self.playlist.current == Some(idx);
+                let is_hov = self.hover == Some(idx);
+
+                if is_cur {
+                    fill_rr(&mut vp, 0.0, ry + 1.0 * u, content_w, rh - 2.0 * u, 6.0 * u, self.lyric_hi, 0x26);
+                    fill_rr(&mut vp, 2.0 * u, ry + 6.0 * u, 2.4 * u, rh - 12.0 * u, 1.2 * u, self.lyric_hi, 0xF0);
+                } else if is_hov {
+                    fill_rr(&mut vp, 0.0, ry + 1.0 * u, content_w, rh - 2.0 * u, 6.0 * u, WHITE, 0x1A);
+                } else if idx > 0 {
+                    line(&mut vp, 2.0 * u, ry, content_w - 2.0 * u, ry, (0.7 * u).max(1.0), WHITE, 0x12);
+                }
+
+                let num = format!("{}", idx + 1);
+                let num_x = if is_cur { 7.5 * u } else { 4.0 * u };
+                let num_w = if idx >= 9 { 16.0 * u } else { 12.0 * u };
+                let (num_c, num_a) = if is_cur { (self.lyric_hi, 0xF4) } else { (WHITE, 0x6A) };
+                draw_text(&mut vp, u, &num, 9.2, 600, num_c, num_a, num_x, ry + 3.0 * u, num_w);
+
+                let tx = num_x + num_w + 2.0 * u;
+                let tw = (content_w - tx - 4.0 * u).max(24.0 * u);
+                let (tc, twgt, ta) = if is_cur { (self.lyric_hi, 700, 0xFF) } else { (WHITE, 600, 0xF0) };
+                draw_text(&mut vp, u, &track.title, 10.6, twgt, tc, ta, tx, ry + 1.2 * u, tw);
+                if !track.artist.is_empty() {
+                    let aa = if is_cur { 0xB4 } else { 0x82 };
+                    draw_text(&mut vp, u, &track.artist, 9.0, 400, WHITE, aa, tx, ry + 14.0 * u, tw);
+                }
+            }
+
+            // 右侧细圆角滚动条指示器
+            if has_sb {
+                let total = self.playlist.tracks.len() as f32 * rh;
+                let thumb_h = ((vh / total) * vh).clamp(16.0 * u, vh * 0.65);
+                let frac = (self.scroll_px / max_s).clamp(0.0, 1.0);
+                let thumb_y = frac * (vh - thumb_h);
+                let sb_w = 2.6 * u;
+                fill_rr(&mut vp, vw - sb_w, thumb_y, sb_w, thumb_h, sb_w / 2.0, WHITE, 0x48);
+            }
+        }
+
+        pm.draw_pixmap(
+            vx.round() as i32,
+            vy.round() as i32,
+            vp.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        Some(pm)
     }
 }
 
@@ -258,14 +517,7 @@ fn draw_text(pm: &mut Pixmap, u: f32, s: &str, dip: f32, weight: i32, c: Rgb, a:
     }
 }
 
-fn render_card(
-    pos: (i32, i32),
-    size: (u32, u32),
-    u: f32,
-    style: &str,
-    lyric_hi: Rgb,
-    items: &[(String, String)],
-) -> Option<Pixmap> {
+fn build_glass(pos: (i32, i32), size: (u32, u32), u: f32, style: &str) -> Option<Pixmap> {
     let (n, m) = size;
     let mut pm = Pixmap::new(n, m)?;
     let margin = MARGIN * u;
@@ -275,7 +527,6 @@ fn render_card(
     let h = TILE * u;
     let rad = RADIUS * u;
 
-    // 1. Frosted glass backdrop matching MacDockWidgets
     if let Some(path) = gfx::rrect(x, y + 4.0 * u, w, h, rad) {
         if let Some((shadow, ox, oy)) = gfx::shadow(&path, 16.0 * u, (0, 0, 0, 75)) {
             pm.draw_pixmap(ox as i32, oy as i32, shadow.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
@@ -290,13 +541,13 @@ fn render_card(
         };
         gfx::blur(&mut under, gfx::frost(radius * u));
         if let Some((mut g, gx, gy)) = gfx::dock_glass(&under, x, y, w, h, rad, 8.0 * u, (0.0, 0.0), (0.0, 0.0)) {
-            // Subtle dark veil for crystal legibility
+            // 深色柔雾压暗，保证长列表与浅色壁纸叠加时依然清晰易读
             for p in g.data_mut().chunks_exact_mut(4) {
-                let va = 92u32;
+                let va = 112u32;
                 let a = p[3] as u32;
-                p[0] = ((p[0] as u32 * (255 - va) + 28 * va * a / 255) / 255) as u8;
-                p[1] = ((p[1] as u32 * (255 - va) + 22 * va * a / 255) / 255) as u8;
-                p[2] = ((p[2] as u32 * (255 - va) + 21 * va * a / 255) / 255) as u8;
+                p[0] = ((p[0] as u32 * (255 - va) + 24 * va * a / 255) / 255) as u8;
+                p[1] = ((p[1] as u32 * (255 - va) + 20 * va * a / 255) / 255) as u8;
+                p[2] = ((p[2] as u32 * (255 - va) + 19 * va * a / 255) / 255) as u8;
             }
             gfx::finish_dock(&mut g, y - gy as f32, h);
             pm.draw_pixmap(gx, gy, g.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
@@ -308,41 +559,5 @@ fn render_card(
             pm.fill_path(&body, &paint((28, 30, 38), 230), FillRule::Winding, Transform::identity(), None);
         }
     }
-
-    // 2. Header: "接下来播放" / "Up Next"
-    let pad = 13.0 * u;
-    let zh = crate::i18n::lang() == crate::i18n::Lang::ZhCn;
-    let header = if zh { "接下来播放" } else { "Up Next" };
-    dot(&mut pm, x + pad + 3.5 * u, y + pad + 7.5 * u, 3.0 * u, lyric_hi, 0xEC);
-    draw_text(&mut pm, u, header, 11.5, 700, WHITE, 0xF0, x + pad + 11.0 * u, y + pad, w - 2.0 * pad - 12.0 * u);
-    let div_y = y + pad + 21.0 * u;
-    line(&mut pm, x + pad, div_y, x + w - pad, div_y, (0.9 * u).max(1.0), WHITE, 0x20);
-
-    // 3. Up to 4 upcoming tracks
-    let top = div_y + 6.0 * u;
-    let avail = (y + h - pad - top).max(24.0 * u);
-    let inner_w = w - 2.0 * pad;
-    if items.is_empty() {
-        let msg = if zh { "暂无后续歌曲" } else { "Queue empty" };
-        draw_text(&mut pm, u, msg, 11.0, 400, WHITE, 0x7A, x + pad + 2.0 * u, top + avail * 0.36, inner_w);
-    } else {
-        let max_rows = items.len().min(4);
-        let row_h = (avail / max_rows as f32).min(30.0 * u);
-        for (idx, (title, artist)) in items.iter().take(max_rows).enumerate() {
-            let ry = top + idx as f32 * row_h;
-            if idx > 0 {
-                line(&mut pm, x + pad, ry - 1.0 * u, x + w - pad, ry - 1.0 * u, (0.7 * u).max(1.0), WHITE, 0x14);
-            }
-            let num = format!("{}", idx + 1);
-            draw_text(&mut pm, u, &num, 10.0, 700, lyric_hi, 0xCC, x + pad, ry + 2.5 * u, 14.0 * u);
-            let tx = x + pad + 13.0 * u;
-            let tw = (inner_w - 13.0 * u).max(30.0 * u);
-            draw_text(&mut pm, u, title, 11.0, 600, WHITE, 0xF2, tx, ry + 1.0 * u, tw);
-            if !artist.is_empty() && row_h >= 24.0 * u {
-                draw_text(&mut pm, u, artist, 9.5, 400, WHITE, 0x86, tx, ry + 14.5 * u, tw);
-            }
-        }
-    }
-    let _ = col(WHITE, 0);
     Some(pm)
 }

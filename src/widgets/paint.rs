@@ -159,7 +159,7 @@ pub(super) fn paint(c: Rgb, a: u8) -> Paint<'static> {
     p
 }
 
-fn fill_rr(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgb, a: u8) {
+pub(super) fn fill_rr(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgb, a: u8) {
     if let Some(p) = gfx::rrect(x, y, w.max(0.5), h.max(0.5), r.min(w / 2.0).min(h / 2.0)) {
         pm.fill_path(&p, &paint(c, a), FillRule::Winding, Transform::identity(), None);
     }
@@ -1011,7 +1011,8 @@ impl Widgets {
                 if m.can(2) {
                     self.media_button(pm, i, 2, tx + 80.5 * u, cy, 15.5, m.playing);
                 }
-                self.queue_button(pm, i, tx + 124.0 * u, cy, queue_open, lyric_hi);
+                // 右对齐进度条右端（≡ 宽 13.5u，半宽 6.75u）
+                self.queue_button(pm, i, tx + tw - 6.75 * u, cy, queue_open, lyric_hi);
 
                 // 中间同步歌词区：长句自动回行（单句最多 2 行，总视觉行数最多 4 行）
                 let ly_top = y + pad + 31.0 * u;
@@ -1072,7 +1073,7 @@ impl Widgets {
                 if m.can(2) {
                     self.media_button(pm, i, 2, tx + 80.5 * u, cy, 16.5, m.playing);
                 }
-                self.queue_button(pm, i, tx + 124.0 * u, cy, queue_open, lyric_hi);
+                self.queue_button(pm, i, tx + tw - 6.75 * u, cy, queue_open, lyric_hi);
             }
             return;
         }
@@ -1103,7 +1104,7 @@ impl Widgets {
             if m.can(2) {
                 self.media_button(pm, i, 2, tx + 80.5 * u, cy, 16.5, m.playing);
             }
-            self.queue_button(pm, i, tx + 124.0 * u, cy, queue_open, lyric_hi);
+            self.queue_button(pm, i, tx + tw - 6.75 * u, cy, queue_open, lyric_hi);
 
             // 分隔线 + 下半区歌词面板（自动回行，每句最多 2 行，按可用高度动态排布）
             let div_y = ay + side + 14.0 * u;

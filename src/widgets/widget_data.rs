@@ -536,37 +536,53 @@ pub(crate) fn widget_lyrics(m: &Media) -> Option<(f32, Vec<String>, Option<usize
     Some((progress, text_lines, active))
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PlaylistTrack {
+    pub(crate) id: Option<u64>,
+    pub(crate) title: String,
+    pub(crate) artist: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub(crate) struct PlaylistState {
+    pub(crate) tracks: Vec<PlaylistTrack>,
+    pub(crate) current: Option<usize>,
+}
+
 struct QueueCache {
     mtime: Option<std::time::SystemTime>,
-    tracks: Vec<(Option<u64>, String, String)>,
+    tracks: Vec<PlaylistTrack>,
 }
 
 static QUEUE_CACHE: std::sync::LazyLock<Mutex<Option<QueueCache>>> = std::sync::LazyLock::new(Default::default);
 
-/// Read upcoming tracks after the currently playing song from NetEase CloudMusic's local `playingList` (read-only).
-pub(crate) fn upcoming_queue(m: Option<&Media>) -> Vec<(String, String)> {
-    let Some(local_app) = std::env::var_os("LOCALAPPDATA") else { return Vec::new() };
+/// Read the complete playlist from NetEase CloudMusic's local `playingList` (read-only, cached by mtime).
+pub(crate) fn full_playlist(m: Option<&Media>) -> PlaylistState {
+    let Some(local_app) = std::env::var_os("LOCALAPPDATA") else { return PlaylistState::default() };
     let path = std::path::PathBuf::from(local_app).join("NetEase/CloudMusic/webdata/file/playingList");
     let mtime = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok();
     let tracks = {
         let mut guard = QUEUE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if guard.as_ref().is_none_or(|c| c.mtime != mtime) {
-            let mut parsed: Vec<(i64, Option<u64>, String, String)> = Vec::new();
+            let mut parsed: Vec<(i64, PlaylistTrack)> = Vec::new();
             if let Ok(raw) = std::fs::read_to_string(&path) {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
                     if let Some(arr) = v["list"].as_array() {
                         for (idx, entry) in arr.iter().enumerate() {
                             let order = entry["displayOrder"].as_i64().unwrap_or(idx as i64);
-                            let id = entry["id"]
+                            let id = entry["resourceId"]
                                 .as_str()
                                 .and_then(|s| s.parse::<u64>().ok())
-                                .or_else(|| entry["id"].as_u64());
+                                .or_else(|| entry["id"].as_str().and_then(|s| s.parse::<u64>().ok()))
+                                .or_else(|| entry["id"].as_u64())
+                                .or_else(|| entry["track"]["id"].as_str().and_then(|s| s.parse::<u64>().ok()))
+                                .or_else(|| entry["track"]["id"].as_u64());
                             let track = &entry["track"];
-                            let name = track["name"].as_str().unwrap_or("").trim().to_string();
-                            if name.is_empty() {
+                            let title = track["name"].as_str().unwrap_or("").trim().to_string();
+                            if title.is_empty() {
                                 continue;
                             }
-                            let artists = track["artists"]
+                            let artist = track["artists"]
                                 .as_array()
                                 .map(|a| {
                                     a.iter()
@@ -575,39 +591,72 @@ pub(crate) fn upcoming_queue(m: Option<&Media>) -> Vec<(String, String)> {
                                         .join(" / ")
                                 })
                                 .unwrap_or_default();
-                            parsed.push((order, id, name, artists));
+                            parsed.push((order, PlaylistTrack { id, title, artist }));
                         }
                     }
                 }
             }
             parsed.sort_by_key(|x| x.0);
-            let tracks = parsed.into_iter().map(|(_, id, n, a)| (id, n, a)).collect();
+            let tracks = parsed.into_iter().map(|(_, t)| t).collect();
             *guard = Some(QueueCache { mtime, tracks });
         }
         guard.as_ref().unwrap().tracks.clone()
     };
     if tracks.is_empty() {
-        return Vec::new();
+        return PlaylistState::default();
     }
-    let cur_idx = m.and_then(|song| {
+    let current = m.and_then(|song| {
         let key = (song.source.clone(), song.artist.clone(), song.title.clone());
         let ncm_id = NCM_IDS.lock().ok().and_then(|g| g.get(&key).copied());
         if let Some(id) = ncm_id {
-            if let Some(pos) = tracks.iter().position(|(tid, _, _)| *tid == Some(id)) {
+            if let Some(pos) = tracks.iter().position(|t| t.id == Some(id)) {
                 return Some(pos);
             }
         }
-        tracks.iter().position(|(_, name, _)| name.eq_ignore_ascii_case(song.title.trim()))
+        tracks.iter().position(|t| t.title.eq_ignore_ascii_case(song.title.trim()))
     });
-    let n = tracks.len();
-    let start = cur_idx.map_or(0, |i| (i + 1) % n);
-    let take_n = if cur_idx.is_some() { (n - 1).min(6) } else { n.min(6) };
-    (0..take_n)
-        .map(|k| {
-            let (_, name, artist) = &tracks[(start + k) % n];
-            (name.clone(), artist.clone())
-        })
-        .collect()
+    PlaylistState { tracks, current }
+}
+
+/// Switch NetEase CloudMusic to the clicked track silently via the local BetterNCM bridge,
+/// falling back to the `orpheus://` URL scheme if the bridge directory is absent.
+pub(crate) fn play_playlist_track(id: Option<u64>, index: usize) {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let bncm_dir = std::env::var_os("BETTERNCM_PATH")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\betterncm"));
+    if bncm_dir.is_dir() {
+        let id_json = id.map(|v| format!("\"{v}\"")).unwrap_or_else(|| "null".into());
+        let payload = format!("{{\"id\":{id_json},\"index\":{index},\"ts\":{ts}}}");
+        let tmp = bncm_dir.join("macdock_play_cmd.tmp");
+        let dst = bncm_dir.join("macdock_play_cmd.json");
+        if std::fs::write(&tmp, payload.as_bytes()).is_ok() {
+            let _ = std::fs::rename(&tmp, &dst).or_else(|_| {
+                let _ = std::fs::remove_file(&dst);
+                std::fs::rename(&tmp, &dst)
+            });
+            return;
+        }
+    }
+    if let Some(song_id) = id {
+        let uri = format!("orpheus://song/{song_id}");
+        let wide: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
+        let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            windows::Win32::UI::Shell::ShellExecuteW(
+                HWND::default(),
+                windows::core::PCWSTR(verb.as_ptr()),
+                windows::core::PCWSTR(wide.as_ptr()),
+                windows::core::PCWSTR::null(),
+                windows::core::PCWSTR::null(),
+                windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+            );
+        }
+    }
 }
 
 #[test]
