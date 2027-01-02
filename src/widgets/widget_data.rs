@@ -104,6 +104,7 @@ impl Drop for InFlight {
 }
 
 fn ensure_media() {
+    ensure_ncm_bridge();
     if MEDIA_KICK.is_closed() {
         return;
     }
@@ -618,20 +619,119 @@ pub(crate) fn full_playlist(m: Option<&Media>) -> PlaylistState {
     PlaylistState { tracks, current }
 }
 
-/// Switch NetEase CloudMusic to the clicked track silently via the local BetterNCM bridge,
-/// falling back to the `orpheus://` URL scheme if the bridge directory is absent.
+fn betterncm_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("BETTERNCM_PATH")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\betterncm"));
+    dir.is_dir().then_some(dir)
+}
+
+static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static BRIDGE_WAITERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static BRIDGE_BUS: std::sync::LazyLock<(Mutex<std::collections::VecDeque<String>>, std::sync::Condvar)> =
+    std::sync::LazyLock::new(|| (Mutex::new(std::collections::VecDeque::new()), std::sync::Condvar::new()));
+
+/// 启动仅监听 127.0.0.1 的轻量 HTTP 长轮询推送服务，绕开 CEF 后台定时器节流，实现毫秒级切歌。
+fn ensure_ncm_bridge() {
+    let Some(dir) = betterncm_dir() else { return };
+    if BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("ncm-bridge".into()).spawn(move || {
+        use std::io::{Read, Write};
+        let Ok(listener) = std::net::TcpListener::bind("127.0.0.1:0") else {
+            BRIDGE_STARTED.store(false, Ordering::Release);
+            return;
+        };
+        let Ok(addr) = listener.local_addr() else { return };
+        let tmp = dir.join("macdock_bridge_port.tmp");
+        let dst = dir.join("macdock_bridge_port.txt");
+        if std::fs::write(&tmp, addr.port().to_string().as_bytes()).is_ok() {
+            let _ = std::fs::rename(&tmp, &dst).or_else(|_| {
+                let _ = std::fs::remove_file(&dst);
+                std::fs::rename(&tmp, &dst)
+            });
+        }
+        for incoming in listener.incoming() {
+            let Ok(mut stream) = incoming else { continue };
+            let _ = std::thread::Builder::new().name("ncm-poll".into()).spawn(move || {
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(1200)));
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(1200)));
+                let mut buf = [0u8; 512];
+                let _ = stream.read(&mut buf);
+                BRIDGE_WAITERS.fetch_add(1, Ordering::AcqRel);
+                let payload = {
+                    let (mu, cv) = &*BRIDGE_BUS;
+                    let mut q = mu.lock().unwrap_or_else(|e| e.into_inner());
+                    if q.is_empty() {
+                        let (guard, _) = cv.wait_timeout(q, Duration::from_secs(20)).unwrap_or_else(|e| e.into_inner());
+                        q = guard;
+                    }
+                    q.pop_front()
+                };
+                BRIDGE_WAITERS.fetch_sub(1, Ordering::AcqRel);
+                let resp = match payload {
+                    Some(body) => format!(
+                        "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    ),
+                    None => "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".to_string(),
+                };
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            });
+        }
+    });
+}
+
+fn push_ncm_bridge(json: String) -> bool {
+    ensure_ncm_bridge();
+    if BRIDGE_WAITERS.load(Ordering::Acquire) == 0 {
+        return false;
+    }
+    let (mu, cv) = &*BRIDGE_BUS;
+    {
+        let mut q = mu.lock().unwrap_or_else(|e| e.into_inner());
+        if q.len() >= 8 {
+            q.pop_front();
+        }
+        q.push_back(json);
+    }
+    cv.notify_all();
+    true
+}
+
+fn burst_media_refresh() {
+    static BURST_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = BURST_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
+    let _ = std::thread::Builder::new().name("media-burst".into()).spawn(move || {
+        for ms in [80u64, 180, 320] {
+            std::thread::sleep(Duration::from_millis(ms));
+            if BURST_SEQ.load(Ordering::Acquire) != seq {
+                return;
+            }
+            ART_CHANGED.store(true, Ordering::Release);
+            kick_media();
+        }
+    });
+}
+
+/// Switch NetEase CloudMusic to the clicked track silently via the instant local BetterNCM bridge,
+/// falling back to the file trigger or `orpheus://` URL scheme if the bridge is not connected.
 pub(crate) fn play_playlist_track(id: Option<u64>, index: usize) {
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let bncm_dir = std::env::var_os("BETTERNCM_PATH")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_dir())
-        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\betterncm"));
-    if bncm_dir.is_dir() {
-        let id_json = id.map(|v| format!("\"{v}\"")).unwrap_or_else(|| "null".into());
-        let payload = format!("{{\"id\":{id_json},\"index\":{index},\"ts\":{ts}}}");
+    let id_json = id.map(|v| format!("\"{v}\"")).unwrap_or_else(|| "null".into());
+    let payload = format!("{{\"cmd\":\"play\",\"id\":{id_json},\"index\":{index},\"ts\":{ts}}}");
+    if push_ncm_bridge(payload.clone()) {
+        burst_media_refresh();
+        return;
+    }
+    if let Some(bncm_dir) = betterncm_dir() {
         let tmp = bncm_dir.join("macdock_play_cmd.tmp");
         let dst = bncm_dir.join("macdock_play_cmd.json");
         if std::fs::write(&tmp, payload.as_bytes()).is_ok() {
@@ -639,6 +739,7 @@ pub(crate) fn play_playlist_track(id: Option<u64>, index: usize) {
                 let _ = std::fs::remove_file(&dst);
                 std::fs::rename(&tmp, &dst)
             });
+            burst_media_refresh();
             return;
         }
     }
@@ -656,6 +757,7 @@ pub(crate) fn play_playlist_track(id: Option<u64>, index: usize) {
                 windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
             );
         }
+        burst_media_refresh();
     }
 }
 
@@ -938,6 +1040,21 @@ fn heart_is_scoped_and_debounced() {
 pub fn music_cmd(which: u8, media: Option<&Media>) {
     static BUSY: AtomicBool = AtomicBool::new(false);
     let Some(m) = media.filter(|m| m.can(which)) else { return };
+    if netease(&m.source) {
+        let cmd = match which {
+            0 => "prev",
+            2 => "next",
+            _ => "toggle",
+        };
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        if push_ncm_bridge(format!("{{\"cmd\":\"{cmd}\",\"ts\":{ts}}}")) {
+            burst_media_refresh();
+            return;
+        }
+    }
     let Some(control) = InFlight::begin(&BUSY) else { return };
     let id = m.source.clone();
     if let Err(error) = std::thread::Builder::new().name("music-control".into()).spawn(move || {
@@ -957,7 +1074,9 @@ pub fn music_cmd(which: u8, media: Option<&Media>) {
             if let Ok(op)=op{let _=crate::music::wait(op,900);}
         }
         drop(control);
+        ART_CHANGED.store(true, Ordering::Release);
         kick_media();
+        burst_media_refresh();
     }) {
         crate::platform::report_error("start music control", error.kind());
     }

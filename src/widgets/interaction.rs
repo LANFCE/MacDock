@@ -45,7 +45,8 @@ impl Widgets {
                         .filter(|t| t.accent != 0)
                         .map_or(global_lc, |t| Widgets::shade(t.color(), 0.36));
                     let (media, _) = widget_data::media(true);
-                    super::queue_panel::toggle(self.card(), self.u(), &self.cfg.glass, hi, media.as_ref());
+                    let eff_op = super::effective_glass_opacity(self.cfg.glass_opacity);
+                    super::queue_panel::toggle(self.card(), self.u(), &self.cfg.glass, eff_op, hi, media.as_ref());
                     self.render();
                 }
             }

@@ -1026,6 +1026,7 @@ fn zh(s: &str) -> Option<&'static str> {
         "Layout" => "布局",
         "Columns" => "列数",
         "Glass" => "玻璃效果",
+        "Glass opacity" => "不透明度（磨砂感）",
         "Corner" => "贴靠位置",
         "Moved by hand" => "手动定位",
         "Small" => "小",

@@ -26,6 +26,7 @@ const ID_GALLERY: u32 = 1515;
 const ID_COLS: u32 = 1600; // + columns
 const ID_SCALE: u32 = 1610;
 const ID_GLASS: u32 = 1620;
+const ID_GLASS_OPACITY: u32 = 1628;
 const ID_POS: u32 = 1630;
 const ID_RESET: u32 = 1700;
 const ID_DONE: u32 = 1701;
@@ -49,6 +50,7 @@ pub struct EditWidgets {
     edit: Option<(u8, String)>,
     /// the scale while its slider is held
     scale_drag: Option<f32>,
+    glass_opacity_drag: Option<u8>,
     stock_sat_drag: Option<u8>,
     lyric_size_drag: Option<u8>,
     /// the corner was picked here (else a drag on the desktop owns it)
@@ -77,6 +79,7 @@ impl EditWidgets {
             sel,
             edit: None,
             scale_drag: None,
+            glass_opacity_drag: None,
             stock_sat_drag: None,
             lyric_size_drag: None,
             pos_changed: false,
@@ -526,7 +529,7 @@ impl EditWidgets {
 
     fn draw_layout(&mut self, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let y = Self::header(ui, x, y, "Layout");
-        let h = 4.0 * 56.0 + 36.0 + 32.0;
+        let h = 5.0 * 56.0 + 36.0 + 32.0;
         ui.fill(x, y, w, h, GROUP_R, white(0x0F));
         let (ix, iw) = (x + INSET, w - 2.0 * INSET);
         let mut ry = y + 8.0;
@@ -565,6 +568,10 @@ impl EditWidgets {
             gcur.filter(|&c| c >= 3).map(|c| c - 3),
         );
         ry += 88.0;
+        let op = self.glass_opacity_drag.unwrap_or(self.cfg.glass_opacity).min(100);
+        label(ui, ry, "Glass opacity", &format!("{op}%"));
+        slider(ui, ID_GLASS_OPACITY, ix, ry + 24.0, iw, op as f32 / 100.0);
+        ry += 56.0;
         let cur = POSITIONS.iter().position(|p| *p == self.cfg.position);
         label(ui, ry, "Corner", if cur.is_none() { t("Moved by hand") } else { "" });
         // a 2x2 of corners, as they sit on the screen
@@ -637,6 +644,10 @@ impl Content for EditWidgets {
             self.commit_and_apply();
             let v = SCALE.0 + fx.clamp(0.0, 1.0) * (SCALE.1 - SCALE.0);
             self.scale_drag = Some((v * 20.0).round() / 20.0);
+        } else if id == ID_GLASS_OPACITY {
+            let v = (fx.clamp(0.0, 1.0) * 100.0).round().clamp(0.0, 100.0) as u8;
+            self.glass_opacity_drag = Some(v);
+            crate::widgets::set_glass_opacity_preview(Some(v));
         } else if id == ID_STOCK_SAT {
             let v = (20.0 + fx.clamp(0.0, 1.0) * 80.0).round().clamp(20.0, 100.0) as u8;
             self.stock_sat_drag = Some(v);
@@ -654,6 +665,12 @@ impl Content for EditWidgets {
         if id == ID_SCALE {
             let v = SCALE.0 + fx.clamp(0.0, 1.0) * (SCALE.1 - SCALE.0);
             self.scale_drag = Some((v * 20.0).round() / 20.0);
+        } else if id == ID_GLASS_OPACITY {
+            let v = (fx.clamp(0.0, 1.0) * 100.0).round().clamp(0.0, 100.0) as u8;
+            if self.glass_opacity_drag != Some(v) {
+                self.glass_opacity_drag = Some(v);
+                crate::widgets::set_glass_opacity_preview(Some(v));
+            }
         } else if id == ID_STOCK_SAT {
             let v = (20.0 + fx.clamp(0.0, 1.0) * 80.0).round().clamp(20.0, 100.0) as u8;
             if self.stock_sat_drag != Some(v) {
@@ -677,6 +694,15 @@ impl Content for EditWidgets {
             if let Some(v) = self.scale_drag.take() {
                 if (v - self.cfg.scale).abs() > 0.001 {
                     self.cfg.scale = v;
+                    self.apply();
+                }
+            }
+        } else if id == ID_GLASS_OPACITY {
+            self.drag(id, fx);
+            if let Some(v) = self.glass_opacity_drag.take() {
+                crate::widgets::set_glass_opacity_preview(None);
+                if v != self.cfg.glass_opacity {
+                    self.cfg.glass_opacity = v;
                     self.apply();
                 }
             }
@@ -940,6 +966,7 @@ impl Content for EditWidgets {
     }
 
     fn closing(&mut self) {
+        crate::widgets::set_glass_opacity_preview(None);
         crate::widgets::editing(false);
         self.commit_and_apply();
     }

@@ -542,21 +542,35 @@ impl Widgets {
 
         // Tint the transmitted light before refraction. Applying the veil
         // after the lens also darkens the specular reflection.
-        // 「液态玻璃」(ice) 与 Dock 栏同源：保留锐利壁纸，直接交由 V4 冰块光学引擎计算折射与色散。
+        // 「液态玻璃」(ice) 与 Dock 栏同源；不透明度(0..100%) 控制轻度磨砂柔化与深色柔雾压暗，
+        // 在保留边缘折射色散与亮边高光的同时让白色文字清晰易读。
         let frost = style == "frosted";
         let is_ice = style == "ice";
-        if !is_ice {
+        let op = super::effective_glass_opacity(self.cfg.glass_opacity) as f32 / 100.0;
+        if is_ice {
+            if op > 0.01 {
+                gfx::blur(&mut under, gfx::frost((op * 5.2).max(0.6) * u));
+                let va = (op * 145.0).round().clamp(0.0, 150.0) as u32;
+                for p in under.data_mut().chunks_exact_mut(4) {
+                    p[0] = ((p[0] as u32 * (255 - va) + 26 * va) / 255) as u8;
+                    p[1] = ((p[1] as u32 * (255 - va) + 21 * va) / 255) as u8;
+                    p[2] = ((p[2] as u32 * (255 - va) + 20 * va) / 255) as u8;
+                }
+            }
+        } else {
+            let extra_blur = if style == "clear" { op * 8.0 } else { 0.0 };
             gfx::blur(
                 &mut under,
                 gfx::frost(
-                    match style {
-                        "clear" => 4.,
+                    (match style {
+                        "clear" => 4. + extra_blur,
                         "frosted" => FROST_RADIUS,
                         _ => 17.,
-                    } * u,
+                    }) * u,
                 ),
             );
             if frost || style == "clear" {
+                let va = (op * 95.0).round().clamp(0.0, 100.0) as u32;
                 for p in under.data_mut().chunks_exact_mut(4) {
                     // Re-normalize transparent samples at the blur boundary.
                     if frost && p[3] != 255 {
@@ -565,7 +579,12 @@ impl Widgets {
                             *ch = (*ch as u32 * 255 / a).min(255) as u8;
                         }
                     }
-                    let rgb = transmitted([p[0], p[1], p[2]], frost);
+                    let mut rgb = transmitted([p[0], p[1], p[2]], frost);
+                    if va > 0 {
+                        rgb[0] = ((rgb[0] as u32 * (255 - va) + 24 * va) / 255) as u8;
+                        rgb[1] = ((rgb[1] as u32 * (255 - va) + 20 * va) / 255) as u8;
+                        rgb[2] = ((rgb[2] as u32 * (255 - va) + 19 * va) / 255) as u8;
+                    }
                     p.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
                 }
             }

@@ -28,6 +28,7 @@ struct QueuePanel {
     size: (u32, u32),
     u: f32,
     style: String,
+    glass_opacity: u8,
     ice_refract_raw: u32,
     lyric_hi: Rgb,
     glass_bg: Option<Pixmap>,
@@ -192,16 +193,19 @@ pub(super) fn close_animated() {
     });
 }
 
-pub(super) fn refresh_if_open(media: Option<&Media>, lyric_hi: Rgb, style: &str) {
+pub(super) fn refresh_if_open(media: Option<&Media>, lyric_hi: Rgb, style: &str, glass_opacity: u8) {
     PANEL.with(|cell| {
         if let Some(p) = cell.borrow_mut().as_mut().filter(|p| !p.closing) {
             let next = widget_data::full_playlist(media);
             let cur_ir = super::ice_refract_raw();
-            let glass_dirty = p.style != style || (style == "ice" && p.ice_refract_raw != cur_ir);
+            let glass_dirty = p.style != style
+                || p.glass_opacity != glass_opacity
+                || (style == "ice" && p.ice_refract_raw != cur_ir);
             if glass_dirty {
                 p.style = style.to_string();
+                p.glass_opacity = glass_opacity;
                 p.ice_refract_raw = cur_ir;
-                p.glass_bg = build_glass(p.target_pos, p.size, p.u, &p.style);
+                p.glass_bg = build_glass(p.target_pos, p.size, p.u, &p.style, p.glass_opacity);
             }
             if glass_dirty || next != p.playlist || lyric_hi != p.lyric_hi {
                 let song_changed = next.current != p.playlist.current;
@@ -217,7 +221,7 @@ pub(super) fn refresh_if_open(media: Option<&Media>, lyric_hi: Rgb, style: &str)
     });
 }
 
-pub(super) fn toggle(anchor_card: RECT, u: f32, style: &str, lyric_hi: Rgb, media: Option<&Media>) {
+pub(super) fn toggle(anchor_card: RECT, u: f32, style: &str, glass_opacity: u8, lyric_hi: Rgb, media: Option<&Media>) {
     if is_open() {
         close_animated();
         return;
@@ -261,7 +265,7 @@ pub(super) fn toggle(anchor_card: RECT, u: f32, style: &str, lyric_hi: Rgb, medi
     };
 
     let playlist = widget_data::full_playlist(media);
-    let glass_bg = build_glass(target_pos, (win_w, win_h), u, style);
+    let glass_bg = build_glass(target_pos, (win_w, win_h), u, style, glass_opacity);
     let mut panel = QueuePanel {
         hwnd,
         target_pos,
@@ -269,6 +273,7 @@ pub(super) fn toggle(anchor_card: RECT, u: f32, style: &str, lyric_hi: Rgb, medi
         size: (win_w, win_h),
         u,
         style: style.to_string(),
+        glass_opacity,
         ice_refract_raw: super::ice_refract_raw(),
         lyric_hi,
         glass_bg,
@@ -544,7 +549,7 @@ fn draw_text(pm: &mut Pixmap, u: f32, s: &str, dip: f32, weight: i32, c: Rgb, a:
     }
 }
 
-fn build_glass(pos: (i32, i32), size: (u32, u32), u: f32, style: &str) -> Option<Pixmap> {
+fn build_glass(pos: (i32, i32), size: (u32, u32), u: f32, style: &str, glass_opacity: u8) -> Option<Pixmap> {
     let (n, m) = size;
     let mut pm = Pixmap::new(n, m)?;
     let margin = MARGIN * u;
@@ -553,6 +558,7 @@ fn build_glass(pos: (i32, i32), size: (u32, u32), u: f32, style: &str) -> Option
     let w = TILE * u;
     let h = TILE * u;
     let rad = RADIUS * u;
+    let op = glass_opacity.min(100) as f32 / 100.0;
 
     if let Some(path) = gfx::rrect(x, y + 4.0 * u, w, h, rad) {
         if let Some((shadow, ox, oy)) =
@@ -564,6 +570,15 @@ fn build_glass(pos: (i32, i32), size: (u32, u32), u: f32, style: &str) -> Option
     let mut drew_glass = false;
     if let Some(mut under) = gfx::widget_wallpaper(pos, n, m) {
         if style == "ice" {
+            if op > 0.01 {
+                gfx::blur(&mut under, gfx::frost((op * 5.2).max(0.6) * u));
+                let va = (op * 145.0).round().clamp(0.0, 150.0) as u32;
+                for p in under.data_mut().chunks_exact_mut(4) {
+                    p[0] = ((p[0] as u32 * (255 - va) + 26 * va) / 255) as u8;
+                    p[1] = ((p[1] as u32 * (255 - va) + 21 * va) / 255) as u8;
+                    p[2] = ((p[2] as u32 * (255 - va) + 20 * va) / 255) as u8;
+                }
+            }
             if let Some((g, gx, gy)) =
                 gfx::ice_liquid_glass(&under, x, y, w, h, rad, (0.0, 0.0), (0.0, 0.0), u, super::ice_refract())
             {
@@ -572,15 +587,15 @@ fn build_glass(pos: (i32, i32), size: (u32, u32), u: f32, style: &str) -> Option
             }
         } else {
             let radius = match style {
-                "clear" => 4.0,
+                "clear" => 4.0 + op * 8.0,
                 "frosted" => FROST_RADIUS,
                 _ => 17.0,
             };
             gfx::blur(&mut under, gfx::frost(radius * u));
             if let Some((mut g, gx, gy)) = gfx::dock_glass(&under, x, y, w, h, rad, 8.0 * u, (0.0, 0.0), (0.0, 0.0)) {
                 // 深色柔雾压暗，保证长列表与浅色壁纸叠加时依然清晰易读
+                let va = (92.0 + op * 78.0).round().clamp(90.0, 185.0) as u32;
                 for p in g.data_mut().chunks_exact_mut(4) {
-                    let va = 112u32;
                     let a = p[3] as u32;
                     p[0] = ((p[0] as u32 * (255 - va) + 24 * va * a / 255) / 255) as u8;
                     p[1] = ((p[1] as u32 * (255 - va) + 20 * va * a / 255) / 255) as u8;

@@ -180,6 +180,8 @@ pub struct WidgetCfg {
     pub columns: usize,
     pub scale: f32,
     pub glass: String,
+    /// 0..=100: extra frost & dark smoked veil for glass readability (especially Liquid Glass)
+    pub glass_opacity: u8,
     /// "top-right", "top-left", "bottom-right", "bottom-left" or "custom" (then the offset)
     pub position: String,
     pub offset: Option<(i32, i32)>,
@@ -192,6 +194,7 @@ impl Default for WidgetCfg {
             columns: 2,
             scale: 1.0,
             glass: "frosted".into(),
+            glass_opacity: 38,
             position: "top-right".into(),
             offset: None,
         }
@@ -281,6 +284,9 @@ impl WidgetCfg {
             if let Some(g) = w.get("Glass").and_then(Value::as_str).filter(|g| GLASSES.contains(g)) {
                 c.glass = g.into();
             }
+            if let Some(op) = w.get("GlassOpacity").and_then(Value::as_u64) {
+                c.glass_opacity = op.min(100) as u8;
+            }
             if let Some(p) = position_of(w.get("Position")) {
                 c.position = p;
             }
@@ -333,6 +339,7 @@ impl WidgetCfg {
             "Columns": self.columns,
             "Scale": (self.scale * 100.0).round() / 100.0,
             "Glass": self.glass,
+            "GlassOpacity": self.glass_opacity,
             "Position": self.position,
             "Offset": self.offset.map(|(x, y)| vec![x, y]),
         })
