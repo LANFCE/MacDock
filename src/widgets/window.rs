@@ -7,8 +7,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use super::widget_data::{self, WM_WIDGET_DATA};
 use super::{
     each, layout_changed, refresh_wallpaper, reload, with, Act, WidgetMenu, Widgets, EDITING, PROBE_CARD, RAISED, SNAP,
-    STARTED, STATE, TIMER_LAYOUT, TIMER_LIGHT, TIMER_SKY, TIMER_TICK, TIMER_TRANSITION, TIMER_WALLPAPER, WALL_DELAYS,
-    WINDOW_MOTION, WM_LEAVE_CARD,
+    STARTED, STATE, TIMER_LAYOUT, TIMER_LIGHT, TIMER_LYRIC, TIMER_SKY, TIMER_TICK, TIMER_TRANSITION, TIMER_WALLPAPER,
+    WALL_DELAYS, WINDOW_MOTION, WM_LEAVE_CARD,
 };
 use crate::platform::window::{layered, LayerKind};
 
@@ -100,6 +100,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     w.animate_sky(false);
                 }
             });
+            return LRESULT(0);
+        }
+        WM_TIMER if wp.0 == TIMER_LYRIC => {
+            with(h, |w| w.render());
             return LRESULT(0);
         }
         WM_TIMER if wp.0 == TIMER_TICK => {

@@ -208,6 +208,27 @@ fn read_media(s: &MusicSession, prev: Option<&Media>, retry_art: bool) -> Option
         r.ReadBytes(&mut buf).ok()?;
         crate::gfx::image_bytes(&buf, 256).map(Arc::new)
     });
+    let ncm_id = p.Genres().ok().and_then(|genres| {
+        let count = genres.Size().ok()?;
+        for idx in 0..count {
+            if let Ok(g) = genres.GetAt(idx) {
+                let s = g.to_string();
+                if let Some(id_str) = s.strip_prefix("NCM-") {
+                    if let Ok(id) = id_str.trim().parse::<u64>() {
+                        return Some(id);
+                    }
+                }
+            }
+        }
+        None
+    });
+    if let Some(id) = ncm_id {
+        let mut map = NCM_IDS.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= 64 {
+            map.clear();
+        }
+        map.insert((source.clone(), artist.clone(), title.clone()), id);
+    }
     Some(Media { source, title, artist, playing, art, liked: None, buttons })
 }
 
@@ -274,7 +295,7 @@ impl Watch {
 }
 
 // Only the existing media worker accesses WinRT and local lyric files.
-type Lines = Arc<Vec<(u64, String)>>;
+pub(crate) type Lines = Arc<Vec<(u64, String)>>;
 struct Clock {
     key: (String, String, String),
     sample: Instant,
@@ -284,6 +305,88 @@ struct Clock {
     lines: Lines,
 }
 static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
+static NCM_IDS: std::sync::LazyLock<Mutex<std::collections::HashMap<(String, String, String), u64>>> =
+    std::sync::LazyLock::new(Default::default);
+static LYRIC_CACHE: std::sync::LazyLock<Mutex<std::collections::HashMap<(String, String, Option<u64>), Lines>>> =
+    std::sync::LazyLock::new(Default::default);
+static LYRIC_BUSY: AtomicBool = AtomicBool::new(false);
+
+fn fetch_online_lyrics(title: &str, artist: &str, ncm_id: Option<u64>) -> Lines {
+    if let Some(id) = ncm_id {
+        if let Ok((200, body)) = crate::claude_oauth::get(
+            "music.163.com",
+            &format!("/api/song/lyric?id={id}&lv=1&tv=1"),
+            "User-Agent: Mozilla/5.0\r\nAccept: application/json\r\n",
+        ) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
+                if let Some(raw) = v["lrc"]["lyric"].as_str() {
+                    let parsed = parse_lrc(raw);
+                    if !parsed.is_empty() {
+                        return parsed;
+                    }
+                }
+            }
+        }
+    }
+    let path = format!(
+        "/api/get?artist_name={}&track_name={}",
+        weather::enc(artist.trim()),
+        weather::enc(title.trim())
+    );
+    if let Ok((200, body)) = crate::claude_oauth::get(
+        "lrclib.net",
+        &path,
+        "User-Agent: MacDock/1.0\r\nAccept: application/json\r\n",
+    ) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
+            if let Some(raw) = v["syncedLyrics"].as_str() {
+                let parsed = parse_lrc(raw);
+                if !parsed.is_empty() {
+                    return parsed;
+                }
+            }
+        }
+    }
+    Arc::default()
+}
+
+fn ensure_online_lyrics(key: (String, String, String), ncm_id: Option<u64>) {
+    if PAUSED.load(Ordering::Acquire) {
+        return;
+    }
+    let cache_key = (key.1.clone(), key.2.clone(), ncm_id);
+    if let Ok(guard) = LYRIC_CACHE.lock() {
+        if guard.contains_key(&cache_key) {
+            return;
+        }
+    }
+    let Some(flight) = InFlight::begin(&LYRIC_BUSY) else { return };
+    let worker = move || {
+        let _flight = flight;
+        let fetched = fetch_online_lyrics(&key.2, &key.1, ncm_id);
+        {
+            let mut cache = LYRIC_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            if cache.len() >= 64 {
+                cache.clear();
+            }
+            cache.insert(cache_key, fetched.clone());
+        }
+        if !fetched.is_empty() {
+            let mut updated = false;
+            if let Ok(mut clock) = CLOCK.lock() {
+                if let Some(c) = clock.as_mut().filter(|c| c.key == key && c.lines.is_empty()) {
+                    c.lines = fetched;
+                    updated = true;
+                }
+            }
+            if updated {
+                MEDIA_GEN.fetch_add(1, Ordering::Release);
+                notify();
+            }
+        }
+    };
+    let _ = std::thread::Builder::new().name("widget-lyrics".into()).spawn(worker);
+}
 
 fn parse_lrc(text: &str) -> Lines {
     let mut out = Vec::new();
@@ -354,13 +457,26 @@ fn update_clock(session: Option<&MusicSession>, music: Option<&Media>) {
             }
             c.lines.clone()
         });
+        let lines = saved.filter(|l| !l.is_empty()).unwrap_or_else(|| {
+            let local = local_lines(m);
+            if !local.is_empty() {
+                return local;
+            }
+            let ncm_id = NCM_IDS.lock().ok().and_then(|g| g.get(&key).copied());
+            let cache_key = (m.artist.clone(), m.title.clone(), ncm_id);
+            if let Some(cached) = LYRIC_CACHE.lock().ok().and_then(|g| g.get(&cache_key).cloned()) {
+                return cached;
+            }
+            ensure_online_lyrics(key.clone(), ncm_id);
+            Arc::default()
+        });
         Some(Clock {
             key,
             sample,
             pos,
             end: end as u64,
             playing: m.playing,
-            lines: saved.unwrap_or_else(|| local_lines(m)),
+            lines,
         })
     })();
     let mut clock = CLOCK.lock().unwrap();
@@ -398,6 +514,24 @@ pub fn dock_progress(m: &Media) -> Option<(f32, Lines, usize)> {
     }
     let ms = (c.pos + if c.playing { c.sample.elapsed().as_millis() as u64 } else { 0 }).min(c.end);
     Some((ms as f32 / c.end as f32, c.lines.clone(), c.lines.partition_point(|l| l.0 <= ms)))
+}
+
+/// Non-empty synced lyric lines for the desktop Now Playing widget: (progress 0..1, filtered lines, active line idx).
+pub(crate) fn widget_lyrics(m: &Media) -> Option<(f32, Vec<String>, Option<usize>)> {
+    let (progress, lines, passed) = dock_progress(m)?;
+    let mut text_lines = Vec::new();
+    let mut active = None;
+    for (idx, (_, line)) in lines.iter().enumerate() {
+        let s = line.trim();
+        if s.is_empty() {
+            continue;
+        }
+        if idx < passed {
+            active = Some(text_lines.len());
+        }
+        text_lines.push(s.to_string());
+    }
+    Some((progress, text_lines, active))
 }
 
 #[test]

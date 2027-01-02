@@ -60,6 +60,7 @@ const MARGIN: f32 = 22.0; // shadow room
 const TIMER_TICK: usize = 1;
 const TIMER_LAYOUT: usize = 3;
 const TIMER_SKY: usize = 4;
+const TIMER_LYRIC: usize = 6;
 
 // A work-area broadcast can arrive even when every monitor is unchanged.
 // Rebuilding all refractive layers on the UI thread costs several frames.
@@ -249,6 +250,11 @@ pub fn pause(on: bool) {
         if on && w.sky.is_some() {
             unsafe {
                 let _ = KillTimer(w.hwnd, TIMER_SKY);
+            }
+        }
+        if on {
+            unsafe {
+                let _ = KillTimer(w.hwnd, TIMER_LYRIC);
             }
         }
         if w.primary {
@@ -585,7 +591,22 @@ impl Widgets {
             key += &format!(" {:.0} {:.0} {:.0}", self.cpu * 100.0, mem * 100.0, dsk * 100.0);
         }
         let (media, mgen) = if n_media { widget_data::media(true) } else { (None, 0) };
-        key += &format!(" m{mgen}");
+        let media_lyrics = media.as_ref().and_then(widget_data::widget_lyrics);
+        let lyric_idx = media_lyrics.as_ref().and_then(|(_, _, idx)| *idx);
+        let lyric_len = media_lyrics.as_ref().map_or(0, |(_, l, _)| l.len());
+        let lyric_prog_bucket = media_lyrics.as_ref().map_or(0, |(p, _, _)| (p * 100.0).round() as u32);
+        let want_lyric_timer = n_media
+            && media.as_ref().is_some_and(|m| m.playing)
+            && lyric_len > 0
+            && !self.paused;
+        unsafe {
+            if want_lyric_timer {
+                SetTimer(self.hwnd, TIMER_LYRIC, 350, None);
+            } else {
+                let _ = KillTimer(self.hwnd, TIMER_LYRIC);
+            }
+        }
+        key += &format!(" m{mgen} ly{lyric_idx:?}/{lyric_len} p{lyric_prog_bucket}");
         let ai = if n_ai { crate::ai_usage::summary() } else { None };
         if n_ai {
             key += &format!(" a{}", crate::ai_usage::generation());
@@ -631,7 +652,21 @@ impl Widgets {
             self.festive = crate::config::Config::load().festive(); // a new day
         }
         self.shown = key;
-        let d = Data { t, power, cpu: self.cpu, mem, dsk, media, ai, notes, tasks, task_version: tstamp, weather, stocks };
+        let d = Data {
+            t,
+            power,
+            cpu: self.cpu,
+            mem,
+            dsk,
+            media,
+            media_lyrics,
+            ai,
+            notes,
+            tasks,
+            task_version: tstamp,
+            weather,
+            stocks,
+        };
         let Some(mut pm) = self.draw_all(&d) else {
             self.shown.clear();
             return;

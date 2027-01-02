@@ -72,7 +72,7 @@ impl Size {
             Size::Small => (1, 1),
             Size::Wide => (2, 1),
             Size::Large => (2, 2),
-            Size::Tall => (2, 4),
+            Size::Tall => (2, 3),
         }
     }
     pub fn code(self) -> &'static str {
