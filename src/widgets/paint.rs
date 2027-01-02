@@ -974,41 +974,69 @@ impl Widgets {
             let has_lyrics = ly.is_some_and(|(_, lines, _)| !lines.is_empty());
             if has_lyrics {
                 let (prog, lines, active) = ly.unwrap();
-                self.text_fit(pm, &m.title, 14.0, 700, WHITE, 0xFF, tx, y + pad - 2.0 * u, 0, tw);
-                self.text_fit(pm, &m.artist, 11.0, 500, WHITE, 0x9C, tx, y + pad + 17.0 * u, 0, tw);
+                self.text_fit(pm, &m.title, 13.5, 700, WHITE, 0xFF, tx, y + pad - 3.0 * u, 0, tw);
+                self.text_fit(pm, &m.artist, 10.5, 500, WHITE, 0x9C, tx, y + pad + 15.0 * u, 0, tw);
 
-                // 中间 2 行同步歌词：按可调字号缩放，避免英文长句过早省略
+                // 细进度条 + 底部柔和播放控制按钮
+                let bar_y = y + h - pad - 29.0 * u;
+                fill_rr(pm, tx, bar_y, tw, 2.4 * u, 1.2 * u, WHITE, 0x26);
+                fill_rr(pm, tx, bar_y, (tw * prog.clamp(0.0, 1.0)).max(2.4 * u), 2.4 * u, 1.2 * u, lyric_hi, 0xCC);
+                let cy = y + h - pad - 10.0 * u;
+                if m.can(0) {
+                    self.media_button(pm, i, 0, tx + 16.0 * u, cy, 15.5, m.playing);
+                }
+                if m.can(1) {
+                    self.media_button(pm, i, 1, tx + 58.0 * u, cy, 19.5, m.playing);
+                }
+                if m.can(2) {
+                    self.media_button(pm, i, 2, tx + 100.0 * u, cy, 15.5, m.playing);
+                }
+
+                // 中间同步歌词区：长句自动回行（单句最多 2 行，总视觉行数最多 4 行）
+                let ly_top = y + pad + 31.0 * u;
+                let ly_bot = bar_y - 4.0 * u;
+                let avail_h = (ly_bot - ly_top).max(24.0 * u);
+                let sz1 = (11.2 * lscale).clamp(8.5, 15.5);
+                let sz2 = (10.2 * lscale).clamp(8.0, 14.0);
+                let lh1 = (sz1 + 3.4) * u;
+                let lh2 = (sz2 + 3.2) * u;
+                let para_gap = 3.5 * u;
                 let cur_i = active.unwrap_or(0).min(lines.len().saturating_sub(1));
                 let l1 = &lines[cur_i];
                 let l2 = lines.get(cur_i + 1).map(String::as_str);
-                let sz1 = (11.5 * lscale).clamp(8.5, 16.0);
-                let sz2 = (10.5 * lscale).clamp(8.0, 14.5);
-                let gap_y = (sz1 + 7.0).clamp(16.0, 23.0) * u;
-                let ly1 = y + pad + 42.0 * u;
-                let ly2 = ly1 + gap_y;
-                if active.is_some() {
-                    fill_rr(pm, tx, ly1 + 2.5 * u, 2.4 * u, (sz1 + 1.0) * u, 1.2 * u, lyric_hi, 0xEC);
-                    self.text_fit(pm, l1, sz1, 700, lyric_hi, 0xFF, tx + 6.5 * u, ly1, 0, tw - 6.5 * u);
-                } else {
-                    self.text_fit(pm, l1, sz1, 500, WHITE, 0x96, tx, ly1, 0, tw);
-                }
-                if let Some(next_line) = l2 {
-                    self.text_fit(pm, next_line, sz2, 400, WHITE, 0x76, tx + 6.5 * u, ly2, 0, tw - 6.5 * u);
-                }
 
-                // 细进度条 + 底部柔和播放控制按钮
-                let bar_y = y + h - pad - 33.0 * u;
-                fill_rr(pm, tx, bar_y, tw, 2.6 * u, 1.3 * u, WHITE, 0x26);
-                fill_rr(pm, tx, bar_y, (tw * prog.clamp(0.0, 1.0)).max(2.6 * u), 2.6 * u, 1.3 * u, lyric_hi, 0xCC);
-                let cy = y + h - pad - 12.0 * u;
-                if m.can(0) {
-                    self.media_button(pm, i, 0, tx + 16.0 * u, cy, 16.0, m.playing);
+                let text_w = (tw - 6.5 * u).max(40.0 * u);
+                let max_vis = ((avail_h / lh2).floor() as usize).clamp(2, 4);
+                let max_l1 = if max_vis >= 3 { 2 } else { 1 };
+                let w1 = self.wrap(l1, sz1, 700, text_w, max_l1);
+                let used_h = w1.len() as f32 * lh1;
+                let rem_lines = max_vis
+                    .saturating_sub(w1.len())
+                    .min(((avail_h - used_h - para_gap).max(0.0) / lh2).floor() as usize)
+                    .min(2);
+                let w2 = match l2 {
+                    Some(next_line) if rem_lines > 0 => self.wrap(next_line, sz2, 400, text_w, rem_lines),
+                    _ => Vec::new(),
+                };
+                let block_h =
+                    w1.len() as f32 * lh1 + if w2.is_empty() { 0.0 } else { para_gap + w2.len() as f32 * lh2 };
+                let mut cur_y = ly_top + ((avail_h - block_h) * 0.5).max(0.0);
+
+                if active.is_some() {
+                    let bar_h = (w1.len() as f32 * lh1 - 3.5 * u).max(10.0 * u);
+                    fill_rr(pm, tx, cur_y + 2.0 * u, 2.4 * u, bar_h, 1.2 * u, lyric_hi, 0xEC);
                 }
-                if m.can(1) {
-                    self.media_button(pm, i, 1, tx + 58.0 * u, cy, 20.0, m.playing);
+                for seg in &w1 {
+                    let (col_l, wgt, alp) = if active.is_some() { (lyric_hi, 700, 0xFF) } else { (WHITE, 500, 0x96) };
+                    self.text(pm, seg, sz1, wgt, col_l, alp, tx + 6.5 * u, cur_y, 0);
+                    cur_y += lh1;
                 }
-                if m.can(2) {
-                    self.media_button(pm, i, 2, tx + 100.0 * u, cy, 16.0, m.playing);
+                if !w2.is_empty() {
+                    cur_y += para_gap;
+                    for seg in &w2 {
+                        self.text(pm, seg, sz2, 400, WHITE, 0x76, tx + 6.5 * u, cur_y, 0);
+                        cur_y += lh2;
+                    }
                 }
             } else {
                 self.text_fit(pm, &m.title, 15.0, 700, WHITE, 0xFF, tx, y + pad + 6.0 * u, 0, tw);
@@ -1027,7 +1055,7 @@ impl Widgets {
             return;
         }
         if self.k(r) > 1.5 {
-            // 2x2 / 3x2 / 4x2 大卡：上半 2x1 放封面、曲名、进度条与柔和播放控制，下半放多行滚动高亮歌词
+            // 2x2 / 3x2 / 4x2 大卡：上半 2x1 放封面、曲名、进度条与柔和播放控制，下半放自动回行的多行滚动高亮歌词
             let top_h = (138.0 * u).min(h * 0.44);
             let side = (top_h - 14.0 * u).clamp(84.0 * u, 118.0 * u);
             let ay = y + pad;
@@ -1054,46 +1082,74 @@ impl Widgets {
                 self.media_button(pm, i, 2, tx + 104.0 * u, cy, 17.0, m.playing);
             }
 
-            // 分隔线 + 下半区歌词面板
+            // 分隔线 + 下半区歌词面板（自动回行，每句最多 2 行，按可用高度动态排布）
             let div_y = ay + side + 14.0 * u;
             line(pm, x + pad, div_y, x + w - pad, div_y, (1.0 * u).max(1.0), WHITE, 0x1E);
-            let ly_top = div_y + 10.0 * u;
+            let ly_top = div_y + 8.0 * u;
             let ly_h = (y + h - pad - ly_top).max(40.0 * u);
             let ly_w = w - 2.0 * pad;
+            let text_w = (ly_w - 10.0 * u).max(60.0 * u);
             let zh = crate::i18n::lang() == crate::i18n::Lang::ZhCn;
 
             if let Some((_, lines, active)) = ly.filter(|(_, lines, _)| !lines.is_empty()) {
-                let sz_act = (13.0 * lscale).clamp(9.5, 18.0);
-                let sz_dim = (11.5 * lscale).clamp(8.5, 16.0);
-                let row_step = (sz_act + 14.0).clamp(22.0, 34.0) * u;
-                let max_vis = ((ly_h / row_step).floor() as usize).clamp(3, 12);
+                let sz_act = (12.8 * lscale).clamp(9.0, 17.5);
+                let sz_dim = (11.5 * lscale).clamp(8.5, 15.5);
+                let lh_act = (sz_act + 4.2) * u;
+                let lh_dim = (sz_dim + 4.0) * u;
+                let item_gap = 6.0 * u;
                 let cur = active.unwrap_or(0).min(lines.len() - 1);
-                let start = if lines.len() <= max_vis {
-                    0
-                } else {
-                    cur.saturating_sub(1).min(lines.len() - max_vis)
+
+                // 先包裹当前句，再按高度预算尝试放入前 1 句与后续若干句
+                let wrap_entry = |idx: usize| -> (usize, bool, Vec<String>, f32) {
+                    let is_act = *active == Some(idx);
+                    let (sz, wgt, lh) = if is_act { (sz_act, 700, lh_act) } else { (sz_dim, 500, lh_dim) };
+                    let wrapped = self.wrap(&lines[idx], sz, wgt, text_w, 2);
+                    let box_h = wrapped.len() as f32 * lh + if is_act { 8.0 * u } else { 2.0 * u };
+                    (idx, is_act, wrapped, box_h)
                 };
-                let shown = &lines[start..(start + max_vis).min(lines.len())];
-                let step = (ly_h / shown.len() as f32).min(34.0 * u);
-                for (row_i, text) in shown.iter().enumerate() {
-                    let real_idx = start + row_i;
-                    let is_active = *active == Some(real_idx);
-                    let ry = ly_top + row_i as f32 * step;
+
+                let mut entries = vec![wrap_entry(cur)];
+                let mut total_h = entries[0].3;
+
+                if cur > 0 {
+                    let prev = wrap_entry(cur - 1);
+                    if total_h + item_gap + prev.3 <= ly_h {
+                        total_h += item_gap + prev.3;
+                        entries.insert(0, prev);
+                    }
+                }
+                let mut next_i = cur + 1;
+                while next_i < lines.len() {
+                    let nxt = wrap_entry(next_i);
+                    if total_h + item_gap + nxt.3 > ly_h {
+                        break;
+                    }
+                    total_h += item_gap + nxt.3;
+                    entries.push(nxt);
+                    next_i += 1;
+                }
+                // 如果下方句少，还可把前面更早的一句补进来
+                let mut prev_i = entries[0].0;
+                while prev_i > 0 {
+                    let earlier = wrap_entry(prev_i - 1);
+                    if total_h + item_gap + earlier.3 > ly_h {
+                        break;
+                    }
+                    total_h += item_gap + earlier.3;
+                    entries.insert(0, earlier);
+                    prev_i -= 1;
+                }
+
+                let mut ry = ly_top + ((ly_h - total_h) * 0.5).max(0.0);
+                for (real_idx, is_active, segs, box_h) in entries {
                     if is_active {
-                        fill_rr(pm, x + pad - 4.0 * u, ry + 1.0 * u, ly_w + 8.0 * u, step - 3.0 * u, 8.0 * u, lyric_hi, 0x1F);
-                        fill_rr(pm, x + pad, ry + 5.0 * u, 2.8 * u, step - 11.0 * u, 1.4 * u, lyric_hi, 0xEE);
-                        self.text_fit(
-                            pm,
-                            text,
-                            sz_act,
-                            700,
-                            lyric_hi,
-                            0xFF,
-                            x + pad + 9.0 * u,
-                            ry + (step - (sz_act + 4.0) * u) * 0.5,
-                            0,
-                            ly_w - 10.0 * u,
-                        );
+                        fill_rr(pm, x + pad - 4.0 * u, ry, ly_w + 8.0 * u, box_h, 8.0 * u, lyric_hi, 0x1F);
+                        fill_rr(pm, x + pad, ry + 4.0 * u, 2.8 * u, (box_h - 8.0 * u).max(8.0 * u), 1.4 * u, lyric_hi, 0xEE);
+                        let mut ty = ry + 4.0 * u;
+                        for seg in &segs {
+                            self.text(pm, seg, sz_act, 700, lyric_hi, 0xFF, x + pad + 9.0 * u, ty, 0);
+                            ty += lh_act;
+                        }
                     } else {
                         let dist = real_idx.abs_diff(cur);
                         let alpha = match dist {
@@ -1101,19 +1157,13 @@ impl Widgets {
                             2 => 0x5E,
                             _ => 0x42,
                         };
-                        self.text_fit(
-                            pm,
-                            text,
-                            sz_dim,
-                            500,
-                            WHITE,
-                            alpha,
-                            x + pad + 9.0 * u,
-                            ry + (step - (sz_dim + 4.0) * u) * 0.5,
-                            0,
-                            ly_w - 10.0 * u,
-                        );
+                        let mut ty = ry + 1.0 * u;
+                        for seg in &segs {
+                            self.text(pm, seg, sz_dim, 500, WHITE, alpha, x + pad + 9.0 * u, ty, 0);
+                            ty += lh_dim;
+                        }
                     }
+                    ry += box_h + item_gap;
                 }
             } else {
                 let msg = if zh { "暂无同步歌词" } else { "No synced lyrics" };
