@@ -167,8 +167,8 @@ impl Tile {
     }
 }
 
-pub const GLASSES: [&str; 5] = ["frosted", "clear", "dark", "tinted", "vivid"];
-pub const GLASS_NAMES: [&str; 5] = ["Frosted", "Clear", "Dark", "Tinted", "Vivid"];
+pub const GLASSES: [&str; 6] = ["frosted", "clear", "ice", "dark", "tinted", "vivid"];
+pub const GLASS_NAMES: [&str; 6] = ["Frosted", "Clear", "Liquid Glass", "Dark", "Tinted", "Vivid"];
 pub const POSITIONS: [&str; 4] = ["top-left", "top-right", "bottom-left", "bottom-right"];
 pub const SCALE: (f32, f32) = (0.7, 1.4);
 /// 编辑器与新旧配置共用窗口数量上限，避免损坏的旧布局创建大量窗口。

@@ -220,7 +220,13 @@ impl Widgets {
             let stride = pm.width() as i32;
             let height = pm.height() as i32;
             let data = pm.data_mut();
-            let weight = if dip >= 22. { 46u32 } else { 68 };
+            let weight = if self.cfg.glass == "ice" {
+                if dip >= 22. { 78u32 } else { 108 }
+            } else if dip >= 22. {
+                46u32
+            } else {
+                68
+            };
             for (j, row) in t.data().chunks_exact(t.width() as usize * 4).enumerate() {
                 let py = dy + j as i32;
                 if !(0..height).contains(&py) {

@@ -286,6 +286,7 @@ Copy macdock.exe to a normal folder (for example %LOCALAPPDATA%\\Programs\\MacDo
             config::lyric_rgb(&app.dock.cfg.lyric_color),
             app.dock.cfg.stock_sat,
         );
+        widgets::set_ice_refract(app.dock.cfg.dock_ice_refract as u32);
         widgets::start(); // after the bar and dock reserved their strips, so the work area is final
     }
     if want_switcher {

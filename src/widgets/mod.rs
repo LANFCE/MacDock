@@ -302,6 +302,31 @@ thread_local! {
 static LYRIC_SIZE: AtomicU8 = AtomicU8::new(85);
 static LYRIC_COLOR: AtomicU32 = AtomicU32::new(0x00FF_E699);
 static STOCK_SAT: AtomicU8 = AtomicU8::new(52);
+static ICE_REFRACT: AtomicU32 = AtomicU32::new(194);
+static ICE_GEN: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_ice_refract(refract: u32) {
+    let r = refract.clamp(0, 300);
+    if ICE_REFRACT.swap(r, Ordering::AcqRel) != r {
+        ICE_GEN.fetch_add(1, Ordering::AcqRel);
+        each(|w| {
+            if w.cfg.glass == "ice" {
+                w.glass = None;
+                w.shown.clear();
+                w.render();
+            }
+        });
+        widget_data::notify_widgets();
+    }
+}
+
+pub(super) fn ice_refract() -> f32 {
+    ICE_REFRACT.load(Ordering::Acquire) as f32 / 100.0
+}
+
+pub(super) fn ice_refract_raw() -> u32 {
+    ICE_REFRACT.load(Ordering::Acquire)
+}
 
 pub fn set_appearance(lyric_size: u8, lyric_color: (u8, u8, u8), stock_sat: u8) {
     let ls = lyric_size.clamp(60, 140);
@@ -371,6 +396,7 @@ struct Widgets {
     disks: Vec<(char, u64, u64)>,
     wall_step: usize,
     wall_hash: u64,
+    ice_gen: u32,
     blend: Option<(std::time::Instant, Vec<u8>, Pixmap)>,
     s: f32, // device px per DIP
     cfg: WidgetCfg,
@@ -592,7 +618,14 @@ impl Widgets {
         if self.paused || self.cfg.tiles.is_empty() {
             return;
         }
+        let cur_ice_gen = ICE_GEN.load(Ordering::Acquire);
+        if self.cfg.glass == "ice" && self.ice_gen != cur_ice_gen {
+            self.ice_gen = cur_ice_gen;
+            self.glass = None;
+            self.shown.clear();
+        }
         if self.glass.is_none() {
+            self.ice_gen = cur_ice_gen;
             self.build_glass();
         }
         // one snapshot of everything the tiles show; the frame is redrawn only when it changes
@@ -674,8 +707,9 @@ impl Widgets {
         let lc = LYRIC_COLOR.load(Ordering::Acquire);
         let lyric_color = (((lc >> 16) & 0xFF) as u8, ((lc >> 8) & 0xFF) as u8, (lc & 0xFF) as u8);
         let stock_sat = STOCK_SAT.load(Ordering::Acquire);
+        let ice_r = ICE_REFRACT.load(Ordering::Acquire);
         let queue_open = n_media && queue_panel::is_open();
-        key += &format!(" ap{lyric_size}/{lc:06x}/{stock_sat} q{queue_open}");
+        key += &format!(" ap{lyric_size}/{lc:06x}/{stock_sat}/ir{ice_r} q{queue_open}");
         if n_media && queue_open {
             let hi = self
                 .cfg
@@ -683,7 +717,7 @@ impl Widgets {
                 .first()
                 .filter(|t| t.accent != 0)
                 .map_or(lyric_color, |t| Widgets::shade(t.color(), 0.36));
-            queue_panel::refresh_if_open(media.as_ref(), hi);
+            queue_panel::refresh_if_open(media.as_ref(), hi, &self.cfg.glass);
         }
         if key == self.shown {
             return;
@@ -829,6 +863,7 @@ impl Widgets {
             disks: vec![],
             wall_step: WALL_DELAYS.len(),
             wall_hash: 0,
+            ice_gen: ICE_GEN.load(Ordering::Acquire),
             blend: None,
             hwnd,
             s: 1.0,

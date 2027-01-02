@@ -542,36 +542,42 @@ impl Widgets {
 
         // Tint the transmitted light before refraction. Applying the veil
         // after the lens also darkens the specular reflection.
+        // 「液态玻璃」(ice) 与 Dock 栏同源：保留锐利壁纸，直接交由 V4 冰块光学引擎计算折射与色散。
         let frost = style == "frosted";
-        gfx::blur(
-            &mut under,
-            gfx::frost(
-                match style {
-                    "clear" => 4.,
-                    "frosted" => FROST_RADIUS,
-                    _ => 17.,
-                } * u,
-            ),
-        );
-        if frost || style == "clear" {
-            for p in under.data_mut().chunks_exact_mut(4) {
-                // Re-normalize transparent samples at the blur boundary.
-                if frost && p[3] != 255 {
-                    let a = p[3].max(1) as u32;
-                    for ch in &mut p[..3] {
-                        *ch = (*ch as u32 * 255 / a).min(255) as u8;
+        let is_ice = style == "ice";
+        if !is_ice {
+            gfx::blur(
+                &mut under,
+                gfx::frost(
+                    match style {
+                        "clear" => 4.,
+                        "frosted" => FROST_RADIUS,
+                        _ => 17.,
+                    } * u,
+                ),
+            );
+            if frost || style == "clear" {
+                for p in under.data_mut().chunks_exact_mut(4) {
+                    // Re-normalize transparent samples at the blur boundary.
+                    if frost && p[3] != 255 {
+                        let a = p[3].max(1) as u32;
+                        for ch in &mut p[..3] {
+                            *ch = (*ch as u32 * 255 / a).min(255) as u8;
+                        }
                     }
+                    let rgb = transmitted([p[0], p[1], p[2]], frost);
+                    p.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
                 }
-                let rgb = transmitted([p[0], p[1], p[2]], frost);
-                p.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
             }
         }
         let r = RADIUS * u;
         for (i, &(x, y, w, h)) in self.rects.iter().enumerate() {
             if let Some(path) = gfx::rrect(x, y + 4. * u, w, h, r) {
-                if let Some((shadow, ox, oy)) =
-                    gfx::shadow(&path, 16. * u, (0, 0, 0, if style == "clear" { 50 } else { 75 }))
-                {
+                if let Some((shadow, ox, oy)) = gfx::shadow(
+                    &path,
+                    16. * u,
+                    (0, 0, 0, if is_ice { 64 } else if style == "clear" { 50 } else { 75 }),
+                ) {
                     pm.draw_pixmap(
                         ox as i32,
                         oy as i32,
@@ -581,6 +587,15 @@ impl Widgets {
                         None,
                     );
                 }
+            }
+            if is_ice {
+                let Some((g, gx, gy)) =
+                    gfx::ice_liquid_glass(&under, x, y, w, h, r, (0., 0.), (0., 0.), u, super::ice_refract())
+                else {
+                    return false;
+                };
+                pm.draw_pixmap(gx, gy, g.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                continue;
             }
             let Some((mut g, gx, gy)) = gfx::dock_glass(&under, x, y, w, h, r, 8. * u, (0., 0.), (0., 0.)) else {
                 return false;

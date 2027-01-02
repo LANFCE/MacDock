@@ -27,6 +27,8 @@ struct QueuePanel {
     slide_from: i32,
     size: (u32, u32),
     u: f32,
+    style: String,
+    ice_refract_raw: u32,
     lyric_hi: Rgb,
     glass_bg: Option<Pixmap>,
     surface: Option<Surface>,
@@ -190,11 +192,18 @@ pub(super) fn close_animated() {
     });
 }
 
-pub(super) fn refresh_if_open(media: Option<&Media>, lyric_hi: Rgb) {
+pub(super) fn refresh_if_open(media: Option<&Media>, lyric_hi: Rgb, style: &str) {
     PANEL.with(|cell| {
         if let Some(p) = cell.borrow_mut().as_mut().filter(|p| !p.closing) {
             let next = widget_data::full_playlist(media);
-            if next != p.playlist || lyric_hi != p.lyric_hi {
+            let cur_ir = super::ice_refract_raw();
+            let glass_dirty = p.style != style || (style == "ice" && p.ice_refract_raw != cur_ir);
+            if glass_dirty {
+                p.style = style.to_string();
+                p.ice_refract_raw = cur_ir;
+                p.glass_bg = build_glass(p.target_pos, p.size, p.u, &p.style);
+            }
+            if glass_dirty || next != p.playlist || lyric_hi != p.lyric_hi {
                 let song_changed = next.current != p.playlist.current;
                 p.playlist = next;
                 p.lyric_hi = lyric_hi;
@@ -259,6 +268,8 @@ pub(super) fn toggle(anchor_card: RECT, u: f32, style: &str, lyric_hi: Rgb, medi
         slide_from,
         size: (win_w, win_h),
         u,
+        style: style.to_string(),
+        ice_refract_raw: super::ice_refract_raw(),
         lyric_hi,
         glass_bg,
         surface: Surface::new(win_w, win_h),
@@ -388,6 +399,7 @@ impl QueuePanel {
         let pad = 12.0 * u;
         let zh = crate::i18n::lang() == crate::i18n::Lang::ZhCn;
 
+        let ice = self.style == "ice";
         // 标题栏：「播放列表」 + 右侧进度计数（如 1/84）
         let header = if zh { "播放列表" } else { "Playlist" };
         dot(&mut pm, x + pad + 3.5 * u, y + pad + 7.5 * u, 3.0 * u, self.lyric_hi, 0xEC);
@@ -403,7 +415,7 @@ impl QueuePanel {
         } else {
             let font = Font { face: gfx::ui_face(), px: (9.5 * u).round().max(1.0) as i32, weight: 500 };
             let cw = gfx::widget_width(&count_str, font);
-            draw_text(&mut pm, u, &count_str, 9.5, 500, WHITE, 0x7A, x + w - pad - cw, y + pad + 1.5 * u, cw + 4.0 * u);
+            draw_text(&mut pm, u, &count_str, 9.5, 500, WHITE, if ice { 0xB8 } else { 0x7A }, x + w - pad - cw, y + pad + 1.5 * u, cw + 4.0 * u, ice);
             cw + 6.0 * u
         };
         draw_text(
@@ -413,13 +425,14 @@ impl QueuePanel {
             11.5,
             700,
             WHITE,
-            0xF2,
+            0xF6,
             x + pad + 11.0 * u,
             y + pad,
             w - 2.0 * pad - 12.0 * u - count_w,
+            ice,
         );
         let div_y = y + pad + 20.0 * u;
-        line(&mut pm, x + pad, div_y, x + w - pad, div_y, (0.9 * u).max(1.0), WHITE, 0x20);
+        line(&mut pm, x + pad, div_y, x + w - pad, div_y, (0.9 * u).max(1.0), WHITE, if ice { 0x38 } else { 0x20 });
 
         // 可滚动列表视口（离屏裁剪绘制，杜绝文字溢出圆角外框）
         let (vx, vy, vw, vh) = self.viewport();
@@ -429,7 +442,7 @@ impl QueuePanel {
 
         if self.playlist.tracks.is_empty() {
             let msg = if zh { "暂无播放列表" } else { "Playlist empty" };
-            draw_text(&mut vp, u, msg, 11.0, 400, WHITE, 0x7A, 2.0 * u, vh * 0.36, vw - 4.0 * u);
+            draw_text(&mut vp, u, msg, 11.0, 400, WHITE, 0x8A, 2.0 * u, vh * 0.36, vw - 4.0 * u, ice);
         } else {
             let rh = ROW_DIP * u;
             let max_s = self.max_scroll();
@@ -446,27 +459,27 @@ impl QueuePanel {
                 let is_hov = self.hover == Some(idx);
 
                 if is_cur {
-                    fill_rr(&mut vp, 0.0, ry + 1.0 * u, content_w, rh - 2.0 * u, 6.0 * u, self.lyric_hi, 0x26);
-                    fill_rr(&mut vp, 2.0 * u, ry + 6.0 * u, 2.4 * u, rh - 12.0 * u, 1.2 * u, self.lyric_hi, 0xF0);
+                    fill_rr(&mut vp, 0.0, ry + 1.0 * u, content_w, rh - 2.0 * u, 6.0 * u, self.lyric_hi, if ice { 0x34 } else { 0x26 });
+                    fill_rr(&mut vp, 2.0 * u, ry + 6.0 * u, 2.4 * u, rh - 12.0 * u, 1.2 * u, self.lyric_hi, 0xF4);
                 } else if is_hov {
-                    fill_rr(&mut vp, 0.0, ry + 1.0 * u, content_w, rh - 2.0 * u, 6.0 * u, WHITE, 0x1A);
+                    fill_rr(&mut vp, 0.0, ry + 1.0 * u, content_w, rh - 2.0 * u, 6.0 * u, WHITE, 0x22);
                 } else if idx > 0 {
-                    line(&mut vp, 2.0 * u, ry, content_w - 2.0 * u, ry, (0.7 * u).max(1.0), WHITE, 0x12);
+                    line(&mut vp, 2.0 * u, ry, content_w - 2.0 * u, ry, (0.7 * u).max(1.0), WHITE, if ice { 0x22 } else { 0x12 });
                 }
 
                 let num = format!("{}", idx + 1);
                 let num_x = if is_cur { 7.5 * u } else { 4.0 * u };
                 let num_w = if idx >= 9 { 16.0 * u } else { 12.0 * u };
-                let (num_c, num_a) = if is_cur { (self.lyric_hi, 0xF4) } else { (WHITE, 0x6A) };
-                draw_text(&mut vp, u, &num, 9.2, 600, num_c, num_a, num_x, ry + 3.0 * u, num_w);
+                let (num_c, num_a) = if is_cur { (self.lyric_hi, 0xFF) } else { (WHITE, if ice { 0xA8 } else { 0x6A }) };
+                draw_text(&mut vp, u, &num, 9.2, 600, num_c, num_a, num_x, ry + 3.0 * u, num_w, ice);
 
                 let tx = num_x + num_w + 2.0 * u;
                 let tw = (content_w - tx - 4.0 * u).max(24.0 * u);
-                let (tc, twgt, ta) = if is_cur { (self.lyric_hi, 700, 0xFF) } else { (WHITE, 600, 0xF0) };
-                draw_text(&mut vp, u, &track.title, 10.6, twgt, tc, ta, tx, ry + 1.2 * u, tw);
+                let (tc, twgt, ta) = if is_cur { (self.lyric_hi, 700, 0xFF) } else { (WHITE, 600, 0xF8) };
+                draw_text(&mut vp, u, &track.title, 10.6, twgt, tc, ta, tx, ry + 1.2 * u, tw, ice);
                 if !track.artist.is_empty() {
-                    let aa = if is_cur { 0xB4 } else { 0x82 };
-                    draw_text(&mut vp, u, &track.artist, 9.0, 400, WHITE, aa, tx, ry + 14.0 * u, tw);
+                    let aa = if is_cur { 0xD8 } else if ice { 0xB8 } else { 0x82 };
+                    draw_text(&mut vp, u, &track.artist, 9.0, 400, WHITE, aa, tx, ry + 14.0 * u, tw, ice);
                 }
             }
 
@@ -493,7 +506,8 @@ impl QueuePanel {
     }
 }
 
-fn draw_text(pm: &mut Pixmap, u: f32, s: &str, dip: f32, weight: i32, c: Rgb, a: u8, x: f32, y: f32, max_w: f32) {
+#[allow(clippy::too_many_arguments)]
+fn draw_text(pm: &mut Pixmap, u: f32, s: &str, dip: f32, weight: i32, c: Rgb, a: u8, x: f32, y: f32, max_w: f32, shadow: bool) {
     let font = Font { face: gfx::ui_face(), px: (dip * u).round().max(1.0) as i32, weight };
     let fitted = if gfx::widget_width(s, font) <= max_w {
         s.to_string()
@@ -512,6 +526,19 @@ fn draw_text(pm: &mut Pixmap, u: f32, s: &str, dip: f32, weight: i32, c: Rgb, a:
         chars[..lo].iter().collect::<String>().trim_end().to_string() + "…"
     };
     if let Some(t) = gfx::widget_text(&fitted, font, c) {
+        if shadow {
+            if let Some(sh) = gfx::widget_text(&fitted, font, (0, 0, 0)) {
+                let sp = PixmapPaint { opacity: (a as f32 / 255.0) * 0.45, ..Default::default() };
+                pm.draw_pixmap(
+                    x.round() as i32,
+                    y.round() as i32 + u.round().max(1.0) as i32,
+                    sh.as_ref(),
+                    &sp,
+                    Transform::identity(),
+                    None,
+                );
+            }
+        }
         let p = PixmapPaint { opacity: a as f32 / 255.0, ..Default::default() };
         pm.draw_pixmap(x.round() as i32, y.round() as i32, t.as_ref(), &p, Transform::identity(), None);
     }
@@ -528,30 +555,41 @@ fn build_glass(pos: (i32, i32), size: (u32, u32), u: f32, style: &str) -> Option
     let rad = RADIUS * u;
 
     if let Some(path) = gfx::rrect(x, y + 4.0 * u, w, h, rad) {
-        if let Some((shadow, ox, oy)) = gfx::shadow(&path, 16.0 * u, (0, 0, 0, 75)) {
+        if let Some((shadow, ox, oy)) =
+            gfx::shadow(&path, 16.0 * u, (0, 0, 0, if style == "ice" { 64 } else { 75 }))
+        {
             pm.draw_pixmap(ox as i32, oy as i32, shadow.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
     }
     let mut drew_glass = false;
     if let Some(mut under) = gfx::widget_wallpaper(pos, n, m) {
-        let radius = match style {
-            "clear" => 4.0,
-            "frosted" => FROST_RADIUS,
-            _ => 17.0,
-        };
-        gfx::blur(&mut under, gfx::frost(radius * u));
-        if let Some((mut g, gx, gy)) = gfx::dock_glass(&under, x, y, w, h, rad, 8.0 * u, (0.0, 0.0), (0.0, 0.0)) {
-            // 深色柔雾压暗，保证长列表与浅色壁纸叠加时依然清晰易读
-            for p in g.data_mut().chunks_exact_mut(4) {
-                let va = 112u32;
-                let a = p[3] as u32;
-                p[0] = ((p[0] as u32 * (255 - va) + 24 * va * a / 255) / 255) as u8;
-                p[1] = ((p[1] as u32 * (255 - va) + 20 * va * a / 255) / 255) as u8;
-                p[2] = ((p[2] as u32 * (255 - va) + 19 * va * a / 255) / 255) as u8;
+        if style == "ice" {
+            if let Some((g, gx, gy)) =
+                gfx::ice_liquid_glass(&under, x, y, w, h, rad, (0.0, 0.0), (0.0, 0.0), u, super::ice_refract())
+            {
+                pm.draw_pixmap(gx, gy, g.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                drew_glass = true;
             }
-            gfx::finish_dock(&mut g, y - gy as f32, h);
-            pm.draw_pixmap(gx, gy, g.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-            drew_glass = true;
+        } else {
+            let radius = match style {
+                "clear" => 4.0,
+                "frosted" => FROST_RADIUS,
+                _ => 17.0,
+            };
+            gfx::blur(&mut under, gfx::frost(radius * u));
+            if let Some((mut g, gx, gy)) = gfx::dock_glass(&under, x, y, w, h, rad, 8.0 * u, (0.0, 0.0), (0.0, 0.0)) {
+                // 深色柔雾压暗，保证长列表与浅色壁纸叠加时依然清晰易读
+                for p in g.data_mut().chunks_exact_mut(4) {
+                    let va = 112u32;
+                    let a = p[3] as u32;
+                    p[0] = ((p[0] as u32 * (255 - va) + 24 * va * a / 255) / 255) as u8;
+                    p[1] = ((p[1] as u32 * (255 - va) + 20 * va * a / 255) / 255) as u8;
+                    p[2] = ((p[2] as u32 * (255 - va) + 19 * va * a / 255) / 255) as u8;
+                }
+                gfx::finish_dock(&mut g, y - gy as f32, h);
+                pm.draw_pixmap(gx, gy, g.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                drew_glass = true;
+            }
         }
     }
     if !drew_glass {

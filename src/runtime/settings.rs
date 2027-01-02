@@ -221,6 +221,9 @@ impl App {
                     Key::LyricSize | Key::LyricColor | Key::StockSat => {
                         widgets::set_appearance(c.lyric_size, config::lyric_rgb(&c.lyric_color), c.stock_sat);
                     }
+                    Key::DockIceRefract => {
+                        widgets::set_ice_refract(c.dock_ice_refract as u32);
+                    }
                     Key::BatteryPct | Key::AiUsage | Key::TrayIcons | Key::MenuBarIme => {
                         let (o, on) = match k {
                             Key::BatteryPct => (menubar::BarOpt::BatteryPercent, c.battery_percent),
