@@ -281,6 +281,11 @@ Copy macdock.exe to a normal folder (for example %LOCALAPPDATA%\\Programs\\MacDo
     app.reconcile_displays();
     if want_widgets {
         widgets::reduce_motion(app.dock.cfg.reduce_motion);
+        widgets::set_appearance(
+            app.dock.cfg.lyric_size,
+            config::lyric_rgb(&app.dock.cfg.lyric_color),
+            app.dock.cfg.stock_sat,
+        );
         widgets::start(); // after the bar and dock reserved their strips, so the work area is final
     }
     if want_switcher {

@@ -218,6 +218,9 @@ impl App {
                             b.set_reduce_motion(c.reduce_motion);
                         }
                     }
+                    Key::LyricSize | Key::LyricColor | Key::StockSat => {
+                        widgets::set_appearance(c.lyric_size, config::lyric_rgb(&c.lyric_color), c.stock_sat);
+                    }
                     Key::BatteryPct | Key::AiUsage | Key::TrayIcons | Key::MenuBarIme => {
                         let (o, on) = match k {
                             Key::BatteryPct => (menubar::BarOpt::BatteryPercent, c.battery_percent),

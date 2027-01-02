@@ -130,6 +130,23 @@ impl Config {
         b("BarAutoHide", &mut c.bar_auto_hide);
         b("ClockSeconds", &mut c.clock_seconds);
         b("MenuBarFullscreen", &mut c.menu_bar_fullscreen);
+        if let Some(n) = v.remove("LyricSize").and_then(|v| v.as_f64()) {
+            if n.is_finite() {
+                c.lyric_size = n.round().clamp(60.0, 140.0) as u8;
+            }
+        }
+        if let Some(s) = v.remove("LyricColor").and_then(|v| v.as_str().map(String::from)) {
+            if crate::config::LYRIC_COLORS.iter().any(|(n, _)| n.eq_ignore_ascii_case(&s))
+                || crate::config::tint_rgb(&s).is_some()
+            {
+                c.lyric_color = s;
+            }
+        }
+        if let Some(n) = v.remove("StockSat").and_then(|v| v.as_f64()) {
+            if n.is_finite() {
+                c.stock_sat = n.round().clamp(20.0, 100.0) as u8;
+            }
+        }
         c.precipitation = v
             .remove("Precipitation")
             .and_then(|v| v.as_str().map(String::from))
@@ -272,6 +289,9 @@ impl Config {
             "StageSidebar": self.stage_sidebar,
             "StageIconsOnly": self.stage_icons_only,
             "DesktopWidgets": self.desktop_widgets,
+            "LyricSize": self.lyric_size,
+            "LyricColor": self.lyric_color,
+            "StockSat": self.stock_sat,
             "AppSwitcher": self.app_switcher,
             "SwitcherThisScreen": self.switcher_this_screen,
             "SwitcherPerWindow": self.switcher_per_window,

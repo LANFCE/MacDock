@@ -39,6 +39,7 @@ pub(crate) use window::{shutdown, start};
 use windows::Win32::Foundation::SYSTEMTIME;
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use tiny_skia::{Pixmap, Stroke, Transform};
@@ -293,6 +294,22 @@ thread_local! {
     // bounds to that nested query, never a second reference to Widgets.
     static PROBE_CARD: std::cell::Cell<Option<(HWND,RECT)>> = const {std::cell::Cell::new(None)};
     static SNAP: RefCell<Vec<RECT>> = const { RefCell::new(Vec::new()) };
+}
+
+static LYRIC_SIZE: AtomicU8 = AtomicU8::new(85);
+static LYRIC_COLOR: AtomicU32 = AtomicU32::new(0x00FF_E699);
+static STOCK_SAT: AtomicU8 = AtomicU8::new(52);
+
+pub fn set_appearance(lyric_size: u8, lyric_color: (u8, u8, u8), stock_sat: u8) {
+    let ls = lyric_size.clamp(60, 140);
+    let lc = ((lyric_color.0 as u32) << 16) | ((lyric_color.1 as u32) << 8) | (lyric_color.2 as u32);
+    let ss = stock_sat.clamp(20, 100);
+    let ch = LYRIC_SIZE.swap(ls, Ordering::AcqRel) != ls
+        || LYRIC_COLOR.swap(lc, Ordering::AcqRel) != lc
+        || STOCK_SAT.swap(ss, Ordering::AcqRel) != ss;
+    if ch {
+        each(|w| w.render());
+    }
 }
 
 pub fn reduce_motion(on: bool) {
@@ -642,6 +659,11 @@ impl Widgets {
                 key += &format!(" {id} {} {total}", free >> 24);
             }
         }
+        let lyric_size = LYRIC_SIZE.load(Ordering::Acquire);
+        let lc = LYRIC_COLOR.load(Ordering::Acquire);
+        let lyric_color = (((lc >> 16) & 0xFF) as u8, ((lc >> 8) & 0xFF) as u8, (lc & 0xFF) as u8);
+        let stock_sat = STOCK_SAT.load(Ordering::Acquire);
+        key += &format!(" ap{lyric_size}/{lc:06x}/{stock_sat}");
         if key == self.shown {
             return;
         }
@@ -660,6 +682,9 @@ impl Widgets {
             dsk,
             media,
             media_lyrics,
+            lyric_size,
+            lyric_color,
+            stock_sat,
             ai,
             notes,
             tasks,

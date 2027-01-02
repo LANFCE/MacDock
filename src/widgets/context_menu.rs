@@ -22,7 +22,7 @@ impl Widgets {
                     add(Entry::Sep, None);
                 }
                 if tile.kind == "stocks" {
-                    add(label("编辑自选股…", "Edit Watchlist…").symbol("\u{E70F}"), Some(Act::EditStocks));
+                    add(label("管理自选股…", "Manage Watchlist…").symbol("\u{E70F}"), Some(Act::Edit(i)));
                     add(Entry::Sep, None);
                 }
                 add(label("编辑小组件", "Edit Widget").symbol("\u{E70F}"), Some(Act::Edit(i)));
@@ -85,10 +85,6 @@ impl Widgets {
         let frozen = match act {
             Act::EditNote => {
                 crate::notes::open();
-                return false;
-            }
-            Act::EditStocks => {
-                crate::widget_data::edit_file(&crate::widget_data::stocks_path(), crate::widget_data::stocks_header());
                 return false;
             }
             Act::CopyNote => return false, // handled by the menu with its clipboard owner
@@ -225,7 +221,6 @@ pub(super) enum WidgetMenu {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Act {
     EditNote,
-    EditStocks,
     CopyNote,
     ClearNote,
     Page(WidgetMenu),

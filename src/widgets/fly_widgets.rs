@@ -18,7 +18,7 @@ const GROUP_R: f32 = 10.0;
 const INSET: f32 = 12.0;
 const ROW_H: f32 = 36.0;
 
-const ID_TILE: u32 = 1000; // + 10 * tile + part (0 row, 1..=4 size, 5 up, 6 down, 7 remove)
+const ID_TILE: u32 = 1000; // + 10 * tile + part (0 row, 1..=5 size, 6 up, 7 down, 8 remove)
 const ID_SWATCH: u32 = 1400;
 const ID_FIELD: u32 = 1420;
 const ID_ADD: u32 = 1500;
@@ -31,6 +31,10 @@ const ID_RESET: u32 = 1700;
 const ID_DONE: u32 = 1701;
 const ID_NOTEPAD: u32 = 1702;
 const ID_EDIT_NOTE: u32 = 1703;
+const ID_STOCK_QUERY: u32 = 1720;
+const ID_STOCK_SEARCH: u32 = 1721;
+const ID_STOCK_ADD: u32 = 1730; // + 0..5
+const ID_STOCK_ITEM: u32 = 1750; // + 4 * idx + (0 up, 1 down, 2 del)
 const ID_CLOSE: u32 = 110; // the traffic lights, as in Settings
 const ID_MIN: u32 = 111;
 const ID_ZOOM: u32 = 112;
@@ -50,6 +54,11 @@ pub struct EditWidgets {
     previews: Vec<Option<tiny_skia::Pixmap>>,
     /// [`widget_cfg::saves`] when `cfg` was last read or written here
     seen: u32,
+    stock_query: String,
+    stock_focus: bool,
+    stock_hits: Vec<widget_data::SearchHit>,
+    stock_searched: bool,
+    stock_items: Vec<(String, String, String)>,
 }
 
 impl EditWidgets {
@@ -67,6 +76,11 @@ impl EditWidgets {
             pos_changed: false,
             confirm_reset: false,
             seen: widget_cfg::saves(),
+            stock_query: String::new(),
+            stock_focus: false,
+            stock_hits: Vec::new(),
+            stock_searched: false,
+            stock_items: widget_data::watchlist_entries(),
         }
     }
 
@@ -112,7 +126,6 @@ impl EditWidgets {
         match kind {
             "countdown" => &[("Label", "Christmas"), ("Date", "MM-DD or YYYY-MM-DD")],
             "weather" => &[("City", "e.g. Jakarta")],
-            "stocks" => &[("Symbols", "JP.7203, JP.9984, US.NVDA")],
             _ => &[],
         }
     }
@@ -197,31 +210,31 @@ impl EditWidgets {
             }
             let c = tile.color();
             ui.circle(x + INSET + 5.0, ry + ROW_H / 2.0, 5.0, (c.0, c.1, c.2, 255));
-            // right to left: remove, down, up, then the size chips
-            let mut bx = x + w - 8.0;
-            for (part, g, on) in [(7u32, '\u{E711}', true), (6, '\u{E70D}', i + 1 < n), (5, '\u{E70E}', i > 0)] {
-                bx -= 24.0;
-                let over = on && ui.hit(id + part, bx, ry + 6.0, 24.0, ROW_H - 12.0);
+            // right to left: remove, down, up, then the 5 size chips (小/宽/大/竖/长)
+            let mut bx = x + w - 6.0;
+            for (part, g, on) in [(8u32, '\u{E711}', true), (7, '\u{E70D}', i + 1 < n), (6, '\u{E70E}', i > 0)] {
+                bx -= 22.0;
+                let over = on && ui.hit(id + part, bx, ry + 6.0, 22.0, ROW_H - 12.0);
                 if over {
-                    ui.fill(bx + 1.0, ry + 7.0, 22.0, ROW_H - 14.0, 5.0, white(0x22));
+                    ui.fill(bx + 1.0, ry + 7.0, 20.0, ROW_H - 14.0, 5.0, white(0x22));
                 }
                 ui.glyph(
-                    bx + 12.0,
+                    bx + 11.0,
                     ry + ROW_H / 2.0,
                     g,
                     10.0,
                     white(if !on {
                         0x30
-                    } else if part == 7 && over {
+                    } else if part == 8 && over {
                         0xFF
                     } else {
                         0xA8
                     }),
                 );
             }
-            bx -= 6.0;
+            bx -= 4.0;
             for (k, sz) in Size::ALL.iter().enumerate().rev() {
-                let cw = 22.0;
+                let cw = 19.0;
                 bx -= cw + 2.0;
                 let over = ui.hit(id + 1 + k as u32, bx, ry + 7.0, cw, ROW_H - 14.0);
                 let lit = tile.size == *sz;
@@ -241,12 +254,12 @@ impl EditWidgets {
                 );
                 let label = t(sz.name());
                 let l = &label[..label.chars().next().unwrap().len_utf8()];
-                let lw = ui.text_w(l, 11.5, 600);
+                let lw = ui.text_w(l, 11.0, 600);
                 ui.text_mid(
                     bx + (cw - lw) / 2.0,
                     ry + ROW_H / 2.0,
                     l,
-                    11.5,
+                    11.0,
                     600,
                     white(if lit { 0xFF } else { 0xA0 }),
                     0.0,
@@ -327,8 +340,16 @@ impl EditWidgets {
         let tile = self.cfg.tiles[i].clone();
         let mut y = Self::header(ui, x, y, widget_cfg::kind_name(&tile.kind));
         let fields = Self::fields(&tile.kind);
-        let notes = matches!(tile.kind.as_str(), "notes" | "tasks" | "stocks");
-        let mut h = 64.0 + fields.len() as f32 * 58.0 + if notes { 46.0 } else { 0.0 };
+        let notes = matches!(tile.kind.as_str(), "notes" | "tasks");
+        let is_stocks = tile.kind == "stocks";
+        let hits_n = if is_stocks && self.stock_searched { self.stock_hits.len().min(4).max(1) } else { 0 };
+        let list_n = if is_stocks { self.stock_items.len().min(12) } else { 0 };
+        let stocks_h = if is_stocks {
+            42.0 + if hits_n > 0 { 8.0 + hits_n as f32 * 28.0 } else { 0.0 } + 24.0 + list_n.max(1) as f32 * 26.0 + 10.0
+        } else {
+            0.0
+        };
+        let mut h = 64.0 + fields.len() as f32 * 58.0 + if notes { 46.0 } else { 0.0 } + stocks_h;
         if tile.kind == "notes" {
             h += 38.0;
         }
@@ -376,6 +397,95 @@ impl EditWidgets {
         }
         if notes {
             button(ui, ID_NOTEPAD, x + INSET, fy, w - 2.0 * INSET, t("Open in default editor"), false);
+        }
+        if is_stocks {
+            let iw = w - 2.0 * INSET;
+            let btn_w = 56.0;
+            let fw = iw - btn_w - 6.0;
+            self.field(
+                ui,
+                ID_STOCK_QUERY,
+                x + INSET,
+                fy,
+                fw,
+                &self.stock_query,
+                "Search stock (e.g. 苹果 / AAPL / 7203)",
+                self.stock_focus,
+            );
+            button(ui, ID_STOCK_SEARCH, x + INSET + fw + 6.0, fy, btn_w, t("Search"), true);
+            fy += 38.0;
+            if self.stock_searched {
+                if self.stock_hits.is_empty() {
+                    ui.text_mid(x + INSET + 4.0, fy + 14.0, t("No matching stocks"), 12.0, 400, white(0x78), iw);
+                    fy += 28.0;
+                } else {
+                    for (k, hit) in self.stock_hits.iter().take(4).enumerate() {
+                        let exists = self.stock_items.iter().any(|(c, _, _)| c == &hit.canonical);
+                        let ry = fy + k as f32 * 28.0;
+                        ui.fill(x + INSET, ry + 1.0, iw, 25.0, 6.0, white(0x14));
+                        let add_w = 48.0;
+                        let ax = x + INSET + iw - add_w - 3.0;
+                        let over = !exists && ui.hit(ID_STOCK_ADD + k as u32, ax, ry + 3.0, add_w, 21.0);
+                        ui.fill(
+                            ax,
+                            ry + 3.0,
+                            add_w,
+                            21.0,
+                            5.0,
+                            if exists {
+                                white(0x14)
+                            } else if over {
+                                (ACCENT.0, ACCENT.1, ACCENT.2, 0xFF)
+                            } else {
+                                (ACCENT.0, ACCENT.1, ACCENT.2, 0xC8)
+                            },
+                        );
+                        let lbl = t(if exists { "Added" } else { "Add" });
+                        let lw = ui.text_w(lbl, 11.0, 600);
+                        ui.text_mid(ax + (add_w - lw) / 2.0, ry + 13.5, lbl, 11.0, 600, white(if exists { 0x80 } else { 0xFF }), 0.0);
+                        let text_max = ax - (x + INSET + 8.0) - 6.0;
+                        let cw = ui.text_mid(x + INSET + 8.0, ry + 13.5, &hit.display_code, 12.0, 700, white(0xF5), text_max);
+                        let meta = format!("{} · {}", hit.name, hit.exchange);
+                        if text_max - cw > 24.0 {
+                            ui.text_mid(x + INSET + 14.0 + cw, ry + 13.5, &meta, 11.5, 400, white(0x96), text_max - cw - 6.0);
+                        }
+                    }
+                    fy += self.stock_hits.len().min(4) as f32 * 28.0 + 8.0;
+                }
+            }
+            ui.text(x + INSET, fy + 2.0, t("Watchlist"), 11.5, 600, white(0x99), 0.0);
+            fy += 22.0;
+            let count = self.stock_items.len().min(12);
+            if count == 0 {
+                ui.text_mid(x + INSET + 4.0, fy + 13.0, t("No matching stocks"), 12.0, 400, white(0x70), iw);
+            } else {
+                for (k, (_, code, alias)) in self.stock_items.iter().take(count).enumerate() {
+                    let ry = fy + k as f32 * 26.0;
+                    if k > 0 {
+                        ui.fill(x + INSET, ry, iw, 0.8, 0.0, white(0x12));
+                    }
+                    let mut bx = x + INSET + iw;
+                    for (part, g, on) in [(2u32, '\u{E711}', true), (1, '\u{E70D}', k + 1 < count), (0, '\u{E70E}', k > 0)] {
+                        bx -= 22.0;
+                        let over = on && ui.hit(ID_STOCK_ITEM + 4 * k as u32 + part, bx, ry + 2.0, 22.0, 22.0);
+                        if over {
+                            ui.fill(bx + 1.0, ry + 3.0, 20.0, 20.0, 5.0, white(0x22));
+                        }
+                        ui.glyph(
+                            bx + 11.0,
+                            ry + 13.0,
+                            g,
+                            9.5,
+                            white(if !on { 0x30 } else if part == 2 && over { 0xFF } else { 0xA0 }),
+                        );
+                    }
+                    let max_t = (bx - (x + INSET + 4.0) - 6.0).max(40.0);
+                    let cw = ui.text_mid(x + INSET + 4.0, ry + 13.0, code, 12.0, 600, white(0xEE), max_t);
+                    if !alias.is_empty() && max_t - cw > 24.0 {
+                        ui.text_mid(x + INSET + 10.0 + cw, ry + 13.0, alias, 11.5, 400, white(0x88), max_t - cw - 6.0);
+                    }
+                }
+            }
         }
         y += h;
         y
@@ -519,6 +629,9 @@ impl Content for EditWidgets {
         let confirming = std::mem::take(&mut self.confirm_reset);
         // a click anywhere but the field being typed in ends the typing
         let in_field = (ID_FIELD..ID_FIELD + 2).contains(&id);
+        if id != ID_STOCK_QUERY {
+            self.stock_focus = false;
+        }
         if !in_field || self.edit.as_ref().is_some_and(|e| ID_FIELD + e.0 as u32 != id) {
             if self.commit() {
                 self.apply();
@@ -554,8 +667,48 @@ impl Content for EditWidgets {
                 match self.sel.and_then(|i| self.cfg.tiles.get(i)).map(|t| t.kind.as_str()) {
                     Some("tasks") => widget_data::edit_file(&widget_data::tasks_path(), widget_data::tasks_header()),
                     Some("notes") => widget_data::edit_file(&widget_data::notes_path(), ""),
-                    Some("stocks") => widget_data::edit_file(&widget_data::stocks_path(), widget_data::stocks_header()),
                     _ => {}
+                }
+                false
+            }
+            ID_STOCK_QUERY => {
+                self.stock_focus = true;
+                false
+            }
+            ID_STOCK_SEARCH => {
+                self.run_stock_search();
+                false
+            }
+            _ if (ID_STOCK_ADD..ID_STOCK_ADD + 5).contains(&id) => {
+                let k = (id - ID_STOCK_ADD) as usize;
+                if let Some(hit) = self.stock_hits.get(k).cloned() {
+                    if !self.stock_items.iter().any(|(c, _, _)| c == &hit.canonical) && self.stock_items.len() < 12 {
+                        self.stock_items.push((hit.canonical, hit.display_code, hit.name));
+                        self.persist_stocks();
+                    }
+                }
+                false
+            }
+            _ if (ID_STOCK_ITEM..ID_STOCK_ITEM + 4 * 12).contains(&id) => {
+                let k = ((id - ID_STOCK_ITEM) / 4) as usize;
+                let part = (id - ID_STOCK_ITEM) % 4;
+                let len = self.stock_items.len();
+                if k < len {
+                    match part {
+                        0 if k > 0 => {
+                            self.stock_items.swap(k, k - 1);
+                            self.persist_stocks();
+                        }
+                        1 if k + 1 < len => {
+                            self.stock_items.swap(k, k + 1);
+                            self.persist_stocks();
+                        }
+                        2 => {
+                            self.stock_items.remove(k);
+                            self.persist_stocks();
+                        }
+                        _ => {}
+                    }
                 }
                 false
             }
@@ -564,17 +717,20 @@ impl Content for EditWidgets {
                 match part {
                     0 => {
                         self.sel = if self.sel == Some(i) { None } else { Some(i) };
+                        if self.sel.and_then(|s| self.cfg.tiles.get(s)).is_some_and(|t| t.kind == "stocks") {
+                            self.stock_items = widget_data::watchlist_entries();
+                        }
                         false
                     }
-                    1..=4 => {
+                    1..=5 => {
                         let sz = Size::ALL[part as usize - 1];
                         let ch = self.cfg.tiles[i].size != sz;
                         self.cfg.resize_group(i, sz);
                         self.sel = Some(i);
                         ch
                     }
-                    5 | 6 => {
-                        let j = if part == 5 { i.wrapping_sub(1) } else { i + 1 };
+                    6 | 7 => {
+                        let j = if part == 6 { i.wrapping_sub(1) } else { i + 1 };
                         if j < n {
                             self.cfg.tiles.swap(i, j);
                             self.sel = Some(j);
@@ -583,7 +739,7 @@ impl Content for EditWidgets {
                             false
                         }
                     }
-                    7 => {
+                    8 => {
                         crate::widgets::preserve_positions(&mut self.cfg);
                         self.cfg.tiles.remove(i);
                         self.sel = match self.sel {
@@ -654,6 +810,17 @@ impl Content for EditWidgets {
     }
 
     fn char(&mut self, c: char) -> Cmd {
+        if self.stock_focus {
+            match c {
+                '\r' => self.run_stock_search(),
+                '\u{8}' => {
+                    self.stock_query.pop();
+                }
+                c if !c.is_control() && self.stock_query.chars().count() < 40 => self.stock_query.push(c),
+                _ => {}
+            }
+            return Cmd::None;
+        }
         let Some((f, buf)) = self.edit.as_mut() else { return Cmd::None };
         let max = if *f == 0 { 60 } else { 10 };
         match c {
@@ -681,6 +848,10 @@ impl Content for EditWidgets {
             self.gallery = false;
             return Cmd::None;
         }
+        if self.stock_focus {
+            self.stock_focus = false;
+            return Cmd::None;
+        }
         if self.edit.take().is_some() {
             return Cmd::None; // Esc in a field drops the typing, a second one closes
         }
@@ -697,6 +868,29 @@ impl EditWidgets {
     fn commit_and_apply(&mut self) {
         if self.commit() {
             self.apply();
+        }
+    }
+
+    fn run_stock_search(&mut self) {
+        let q = self.stock_query.trim().to_string();
+        if q.is_empty() {
+            self.stock_hits.clear();
+            self.stock_searched = false;
+            return;
+        }
+        self.stock_hits = widget_data::search_stocks(&q);
+        self.stock_searched = true;
+    }
+
+    fn persist_stocks(&mut self) {
+        let pairs: Vec<(String, String)> =
+            self.stock_items.iter().map(|(c, _, a)| (c.clone(), a.clone())).collect();
+        widget_data::save_watchlist_entries(&pairs);
+        if let Some(tile) = self.sel.and_then(|i| self.cfg.tiles.get_mut(i)) {
+            if tile.kind == "stocks" && !tile.text.is_empty() {
+                tile.text.clear();
+                self.apply();
+            }
         }
     }
 }

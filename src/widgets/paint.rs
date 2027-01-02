@@ -35,6 +35,9 @@ pub(super) struct Data {
     pub(super) dsk: f32,
     pub(super) media: Option<Media>,
     pub(super) media_lyrics: Option<(f32, Vec<String>, Option<usize>)>,
+    pub(super) lyric_size: u8,
+    pub(super) lyric_color: Rgb,
+    pub(super) stock_sat: u8,
     pub(super) ai: Option<Arc<crate::ai_usage::Summary>>,
     pub(super) notes: Arc<String>,
     pub(super) tasks: Vec<(bool, String)>,
@@ -102,6 +105,9 @@ pub fn preview(kind: &str) -> Option<Pixmap> {
             ],
             Some(1),
         )),
+        lyric_size: 85,
+        lyric_color: (0xFF, 0xE6, 0x99),
+        stock_sat: 52,
         ai: None,
         notes: Arc::new(if zh { "周末计划\n骑行 · 拍照\n沿湖散步" } else { "Weekend\nCycling and photos" }.into()),
         tasks: tasks.iter().enumerate().map(|(i, s)| (i == 0, s.to_string())).collect(),
@@ -933,7 +939,8 @@ impl Widgets {
             _ if playing => '\u{E769}',
             _ => '\u{E768}',
         };
-        self.glyph(pm, g, dip, WHITE, 0xF0, cx, cy);
+        // 与进度条未播轨道同色系的柔和半透明白，不刺眼突兀
+        self.glyph(pm, g, dip, WHITE, 0x5C, cx, cy);
         let hs = 18.0 * self.u();
         self.spots.push(Spot { tile: i, hit: Hit::Media(which), r: (cx - hs, cy - hs, 2.0 * hs, 2.0 * hs) });
     }
@@ -956,40 +963,44 @@ impl Widgets {
                 me.glyph(pm, '\u{E8D6}', side / u * 0.42, WHITE, 0xF0, ax + side / 2.0, ay + side / 2.0);
             }
         };
-        let lyric_hi: Rgb = (0xFF, 0xE6, 0x99); // 柔和暖金色高亮当前唱到的歌词
+        let lyric_hi: Rgb = d.lyric_color;
+        let lscale = (d.lyric_size as f32 / 100.0).clamp(0.60, 1.40);
         let ly = d.media_lyrics.as_ref();
         if Self::wide(r) {
             let side = h - 2.0 * pad;
             art_or_note(self, pm, x + pad, y + pad, side);
-            let tx = x + pad + side + 14.0 * u;
-            let tw = x + w - pad - tx;
+            let tx = x + pad + side + 12.0 * u;
+            let tw = x + w - pad - tx + 2.0 * u;
             let has_lyrics = ly.is_some_and(|(_, lines, _)| !lines.is_empty());
             if has_lyrics {
                 let (prog, lines, active) = ly.unwrap();
-                self.text_fit(pm, &m.title, 14.5, 700, WHITE, 0xFF, tx, y + pad - 1.0 * u, 0, tw);
-                self.text_fit(pm, &m.artist, 11.5, 500, WHITE, 0x9C, tx, y + pad + 18.0 * u, 0, tw);
+                self.text_fit(pm, &m.title, 14.0, 700, WHITE, 0xFF, tx, y + pad - 2.0 * u, 0, tw);
+                self.text_fit(pm, &m.artist, 11.0, 500, WHITE, 0x9C, tx, y + pad + 17.0 * u, 0, tw);
 
-                // 中间 2 行同步歌词：当前句加粗+柔和暖金高亮，下一句半透明柔和白
+                // 中间 2 行同步歌词：按可调字号缩放，避免英文长句过早省略
                 let cur_i = active.unwrap_or(0).min(lines.len().saturating_sub(1));
                 let l1 = &lines[cur_i];
                 let l2 = lines.get(cur_i + 1).map(String::as_str);
-                let ly1 = y + pad + 43.0 * u;
-                let ly2 = y + pad + 64.0 * u;
+                let sz1 = (11.5 * lscale).clamp(8.5, 16.0);
+                let sz2 = (10.5 * lscale).clamp(8.0, 14.5);
+                let gap_y = (sz1 + 7.0).clamp(16.0, 23.0) * u;
+                let ly1 = y + pad + 42.0 * u;
+                let ly2 = ly1 + gap_y;
                 if active.is_some() {
-                    fill_rr(pm, tx, ly1 + 3.0 * u, 2.6 * u, 13.0 * u, 1.3 * u, lyric_hi, 0xF0);
-                    self.text_fit(pm, l1, 12.5, 700, lyric_hi, 0xFF, tx + 7.5 * u, ly1, 0, tw - 7.5 * u);
+                    fill_rr(pm, tx, ly1 + 2.5 * u, 2.4 * u, (sz1 + 1.0) * u, 1.2 * u, lyric_hi, 0xEC);
+                    self.text_fit(pm, l1, sz1, 700, lyric_hi, 0xFF, tx + 6.5 * u, ly1, 0, tw - 6.5 * u);
                 } else {
-                    self.text_fit(pm, l1, 12.5, 500, WHITE, 0x96, tx, ly1, 0, tw);
+                    self.text_fit(pm, l1, sz1, 500, WHITE, 0x96, tx, ly1, 0, tw);
                 }
                 if let Some(next_line) = l2 {
-                    self.text_fit(pm, next_line, 11.5, 400, WHITE, 0x7A, tx + 7.5 * u, ly2, 0, tw - 7.5 * u);
+                    self.text_fit(pm, next_line, sz2, 400, WHITE, 0x76, tx + 6.5 * u, ly2, 0, tw - 6.5 * u);
                 }
 
-                // 细进度条 + 底部播放控制按钮
-                let bar_y = y + h - pad - 34.0 * u;
+                // 细进度条 + 底部柔和播放控制按钮
+                let bar_y = y + h - pad - 33.0 * u;
                 fill_rr(pm, tx, bar_y, tw, 2.6 * u, 1.3 * u, WHITE, 0x26);
                 fill_rr(pm, tx, bar_y, (tw * prog.clamp(0.0, 1.0)).max(2.6 * u), 2.6 * u, 1.3 * u, lyric_hi, 0xCC);
-                let cy = y + h - pad - 13.0 * u;
+                let cy = y + h - pad - 12.0 * u;
                 if m.can(0) {
                     self.media_button(pm, i, 0, tx + 16.0 * u, cy, 16.0, m.playing);
                 }
@@ -1016,7 +1027,7 @@ impl Widgets {
             return;
         }
         if self.k(r) > 1.5 {
-            // 2x2 / 3x2 大卡：上半 2x1 放封面、曲名、进度条与播放控制，下半放多行滚动高亮歌词
+            // 2x2 / 3x2 / 4x2 大卡：上半 2x1 放封面、曲名、进度条与柔和播放控制，下半放多行滚动高亮歌词
             let top_h = (138.0 * u).min(h * 0.44);
             let side = (top_h - 14.0 * u).clamp(84.0 * u, 118.0 * u);
             let ay = y + pad;
@@ -1028,7 +1039,7 @@ impl Widgets {
 
             let prog = ly.map_or(0.0, |(p, _, _)| *p);
             let bar_y = ay + side - 44.0 * u;
-            fill_rr(pm, tx, bar_y, tw, 3.0 * u, 1.5 * u, WHITE, 0x24);
+            fill_rr(pm, tx, bar_y, tw, 3.0 * u, 1.5 * u, WHITE, 0x26);
             if prog > 0.0 {
                 fill_rr(pm, tx, bar_y, (tw * prog.clamp(0.0, 1.0)).max(3.0 * u), 3.0 * u, 1.5 * u, lyric_hi, 0xD0);
             }
@@ -1052,8 +1063,10 @@ impl Widgets {
             let zh = crate::i18n::lang() == crate::i18n::Lang::ZhCn;
 
             if let Some((_, lines, active)) = ly.filter(|(_, lines, _)| !lines.is_empty()) {
-                let row_step = 28.0 * u;
-                let max_vis = ((ly_h / row_step).floor() as usize).clamp(3, 10);
+                let sz_act = (13.0 * lscale).clamp(9.5, 18.0);
+                let sz_dim = (11.5 * lscale).clamp(8.5, 16.0);
+                let row_step = (sz_act + 14.0).clamp(22.0, 34.0) * u;
+                let max_vis = ((ly_h / row_step).floor() as usize).clamp(3, 12);
                 let cur = active.unwrap_or(0).min(lines.len() - 1);
                 let start = if lines.len() <= max_vis {
                     0
@@ -1067,17 +1080,17 @@ impl Widgets {
                     let is_active = *active == Some(real_idx);
                     let ry = ly_top + row_i as f32 * step;
                     if is_active {
-                        fill_rr(pm, x + pad - 4.0 * u, ry + 1.0 * u, ly_w + 8.0 * u, step - 3.0 * u, 8.0 * u, lyric_hi, 0x20);
-                        fill_rr(pm, x + pad, ry + 5.0 * u, 3.0 * u, step - 11.0 * u, 1.5 * u, lyric_hi, 0xEE);
+                        fill_rr(pm, x + pad - 4.0 * u, ry + 1.0 * u, ly_w + 8.0 * u, step - 3.0 * u, 8.0 * u, lyric_hi, 0x1F);
+                        fill_rr(pm, x + pad, ry + 5.0 * u, 2.8 * u, step - 11.0 * u, 1.4 * u, lyric_hi, 0xEE);
                         self.text_fit(
                             pm,
                             text,
-                            14.0,
+                            sz_act,
                             700,
                             lyric_hi,
                             0xFF,
                             x + pad + 9.0 * u,
-                            ry + (step - 19.0 * u) * 0.5,
+                            ry + (step - (sz_act + 4.0) * u) * 0.5,
                             0,
                             ly_w - 10.0 * u,
                         );
@@ -1091,12 +1104,12 @@ impl Widgets {
                         self.text_fit(
                             pm,
                             text,
-                            12.5,
+                            sz_dim,
                             500,
                             WHITE,
                             alpha,
                             x + pad + 9.0 * u,
-                            ry + (step - 17.0 * u) * 0.5,
+                            ry + (step - (sz_dim + 4.0) * u) * 0.5,
                             0,
                             ly_w - 10.0 * u,
                         );
@@ -1104,7 +1117,7 @@ impl Widgets {
                 }
             } else {
                 let msg = if zh { "暂无同步歌词" } else { "No synced lyrics" };
-                self.text_fit(pm, msg, 12.5, 500, WHITE, 0x6C, x + w / 2.0, ly_top + ly_h * 0.42, 1, ly_w);
+                self.text_fit(pm, msg, 12.0, 500, WHITE, 0x6C, x + w / 2.0, ly_top + ly_h * 0.42, 1, ly_w);
             }
             return;
         }
@@ -1714,16 +1727,20 @@ impl Widgets {
         let zh = crate::i18n::lang() == crate::i18n::Lang::ZhCn;
         let Some(board) = d.stocks.get(i).and_then(Option::as_ref) else { return };
 
-        // 低饱和度柔和莫兰迪绿/红，贴合深色磨砂玻璃不刺眼
-        let soft_green_pill: Rgb = (0x4D, 0x9A, 0x6D);
-        let soft_green_line: Rgb = (0x72, 0xBD, 0x90);
-        let soft_red_pill: Rgb = (0xBD, 0x5E, 0x5C);
-        let soft_red_line: Rgb = (0xD4, 0x7E, 0x7B);
+        // 按设置的饱和度 (20%..100%) 动态混合中性灰与苹果绿/红，柔和不刺眼
+        let sat = (d.stock_sat as f32 / 100.0).clamp(0.20, 1.0);
+        let mix_sat = |vivid: Rgb, base_luma: f32| -> Rgb {
+            let mix = |v: u8| (base_luma + (v as f32 - base_luma) * sat).round().clamp(0.0, 255.0) as u8;
+            (mix(vivid.0), mix(vivid.1), mix(vivid.2))
+        };
+        let soft_green_pill = mix_sat((0x2C, 0xC2, 0x54), 112.0);
+        let soft_green_line = mix_sat((0x38, 0xD6, 0x62), 146.0);
+        let soft_red_pill = mix_sat((0xE8, 0x42, 0x3A), 118.0);
+        let soft_red_line = mix_sat((0xFF, 0x52, 0x4A), 150.0);
 
         let compact = w < 220.0 * u && h < 220.0 * u;
         let tall = h > 420.0 * u;
         let has_header = h > 220.0 * u;
-        let has_footer = tall;
 
         let mut top = y + pad;
         if has_header {
@@ -1769,8 +1786,7 @@ impl Widgets {
             top += 4.0 * u;
         }
 
-        let footer_h = if has_footer { 22.0 * u } else { 0.0 };
-        let avail_h = (y + h - pad - footer_h - top).max(20.0 * u);
+        let avail_h = (y + h - pad - top).max(20.0 * u);
         let target_row_h = if compact {
             62.0 * u
         } else if tall {
@@ -1923,18 +1939,6 @@ impl Widgets {
             let pill_y = mid_y + 2.0 * u;
             fill_rr(pm, rx - pill_w, pill_y, pill_w, pill_h, 5.5 * u, pill_col, 0xB8);
             self.text_fit(pm, &pct_str, 10.5, 700, WHITE, 0xF4, rx - pill_w / 2.0, pill_y + 2.2 * u, 1, pill_w - 6.0 * u);
-        }
-
-        if has_footer {
-            let fy = y + h - pad - 15.0 * u;
-            let foot = if board.opend_active {
-                if zh { "已连接 moomoo OpenD · 点击编辑自选股" } else { "moomoo OpenD live · Click to edit" }
-            } else if zh {
-                "点击编辑 stocks.txt · 支持 moomoo OpenD 实时接入"
-            } else {
-                "Click to edit stocks.txt · moomoo OpenD ready"
-            };
-            self.text_fit(pm, foot, 10.5, 400, WHITE, 0x6E, x + w / 2.0, fy, 1, inner_w);
         }
     }
 }

@@ -24,7 +24,8 @@ use crate::dock::quick::editor::{self, Edit, Editor};
 #[cfg(test)]
 use schema::{id_of, needs_restart, reset_animations, MATERIALS};
 use schema::{
-    pane_groups, restart_state, value_of, Row, ALL, CHOICES, CUSTOM_RGB, OPTICS, PANES, POS_NAMES, TINT_CUSTOM,
+    pane_groups, restart_state, value_of, Row, ALL, CHOICES, CUSTOM_RGB, LYRIC_CUSTOM, OPTICS, PANES, POS_NAMES,
+    TINT_CUSTOM,
 };
 #[cfg(test)]
 use widgets_ui::font_menu_layout;
@@ -120,6 +121,7 @@ impl Settings {
             Key::MagnifySpeed | Key::HideSpeed => format!("{v:.2}×"),
             k if OPTICS.contains(&k) => format!("{v:.0}%"),
             Key::MenuBarOpacity => format!("{v:.0}%"),
+            Key::LyricSize | Key::StockSat => format!("{v:.0}%"),
             Key::DockIceRefract => format!("{v:.0}% ({:.1}×)", v / 100.0),
             Key::DockTintStrength => format!("{:.0}%", v * 100.0),
             _ => String::new(),
@@ -142,6 +144,12 @@ impl Settings {
         }
         if k == Key::DockIceRefract {
             return Some((0., 300.));
+        }
+        if k == Key::LyricSize {
+            return Some((60., 140.));
+        }
+        if k == Key::StockSat {
+            return Some((20., 100.));
         }
         let mut every = Config::default();
         (every.dock_tint, every.seasonal) = ("color".into(), "on".into());
@@ -469,6 +477,20 @@ impl Content for Settings {
                 {
                     self.set(
                         Key::DockTintColor,
+                        CUSTOM_RGB + ((rgb.0 as u32) << 16 | (rgb.1 as u32) << 8 | rgb.2 as u32) as f64,
+                        true,
+                    );
+                }
+                return Cmd::None;
+            }
+            _ if id
+                == ID_CHOICE
+                    + 10 * CHOICES.iter().position(|&k| k == Key::LyricColor).unwrap() as u32
+                    + LYRIC_CUSTOM as u32 =>
+            {
+                if let Some(rgb) = pick_colour(owner, config::lyric_rgb(&self.cfg.lyric_color)) {
+                    self.set(
+                        Key::LyricColor,
                         CUSTOM_RGB + ((rgb.0 as u32) << 16 | (rgb.1 as u32) << 8 | rgb.2 as u32) as f64,
                         true,
                     );

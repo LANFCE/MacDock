@@ -61,10 +61,11 @@ pub enum Size {
     Wide,
     Large,
     Tall,
+    ExtraTall,
 }
 
 impl Size {
-    pub const ALL: [Size; 4] = [Size::Small, Size::Wide, Size::Large, Size::Tall];
+    pub const ALL: [Size; 5] = [Size::Small, Size::Wide, Size::Large, Size::Tall, Size::ExtraTall];
 
     /// (columns, rows) of grid cells
     pub fn cells(self) -> (usize, usize) {
@@ -73,6 +74,7 @@ impl Size {
             Size::Wide => (2, 1),
             Size::Large => (2, 2),
             Size::Tall => (2, 3),
+            Size::ExtraTall => (2, 4),
         }
     }
     pub fn code(self) -> &'static str {
@@ -81,6 +83,7 @@ impl Size {
             Size::Wide => "w",
             Size::Large => "l",
             Size::Tall => "t",
+            Size::ExtraTall => "x",
         }
     }
     pub fn name(self) -> &'static str {
@@ -89,6 +92,7 @@ impl Size {
             Size::Wide => "Wide",
             Size::Large => "Large",
             Size::Tall => "Tall",
+            Size::ExtraTall => "Extra Tall",
         }
     }
     fn parse(s: &str) -> Size {
@@ -96,6 +100,7 @@ impl Size {
             "w" | "wide" => Size::Wide,
             "l" | "large" => Size::Large,
             "t" | "tall" => Size::Tall,
+            "x" | "extratall" | "extra_tall" => Size::ExtraTall,
             _ => Size::Small,
         }
     }

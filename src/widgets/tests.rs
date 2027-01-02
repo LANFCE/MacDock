@@ -628,6 +628,9 @@ fn data(n: usize, weather: Option<Result<Weather, String>>) -> Data {
         dsk: 0.71,
         media,
         media_lyrics: None,
+        lyric_size: 85,
+        lyric_color: (0xFF, 0xE6, 0x99),
+        stock_sat: 52,
         ai: None,
         notes,
         tasks,
@@ -642,6 +645,9 @@ fn tall_stocks_packs_and_previews() {
     let (placed, cols, rows) = crate::widget_cfg::pack(&[Size::Tall], 2);
     assert_eq!(placed, vec![(0, 0, 2, 3)]);
     assert_eq!((cols, rows), (2, 3));
+    let (placed_x, cols_x, rows_x) = crate::widget_cfg::pack(&[Size::ExtraTall], 2);
+    assert_eq!(placed_x, vec![(0, 0, 2, 4)]);
+    assert_eq!((cols_x, rows_x), (2, 4));
     let pm = preview("stocks").expect("stocks gallery preview");
     assert!(pm.width() >= 164 && pm.height() >= 164);
 }

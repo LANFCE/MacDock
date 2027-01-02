@@ -85,6 +85,12 @@ pub struct Config {
     pub stage_icons_only: bool,
     /// macOS-style widgets on the desktop (clock, date, battery, system).
     pub desktop_widgets: bool,
+    /// Lyric text scale (%) in the Now Playing widget (60..=140).
+    pub lyric_size: u8,
+    /// Active lyric highlight color: "gold", "white", "blue", "pink", "green", or "#RRGGBB".
+    pub lyric_color: String,
+    /// Saturation (%) of green/red indicators in the Stocks widget (20..=100).
+    pub stock_sat: u8,
     // the widget layout is its own "Widgets" object (widget_cfg.rs), written by the widget window
     /// macOS-style Alt+Tab: one icon per app in a frosted panel (replaces the Windows switcher).
     pub app_switcher: bool,
@@ -299,6 +305,23 @@ mod tint_tests {
     }
 }
 
+/// Preset highlight colours for the Now Playing lyric line.
+pub const LYRIC_COLORS: [(&str, (u8, u8, u8)); 5] = [
+    ("gold", (255, 230, 153)),
+    ("white", (255, 255, 255)),
+    ("blue", (138, 204, 255)),
+    ("pink", (255, 174, 200)),
+    ("green", (140, 224, 174)),
+];
+
+/// A LyricColor as RGB: a name from LYRIC_COLORS or "#RRGGBB".
+pub fn lyric_rgb(s: &str) -> (u8, u8, u8) {
+    if let Some(&(_, c)) = LYRIC_COLORS.iter().find(|(n, _)| n.eq_ignore_ascii_case(s)) {
+        return c;
+    }
+    tint_rgb(s).unwrap_or(LYRIC_COLORS[0].1)
+}
+
 /// A DockTintColor as RGB: a name from TINT_COLORS or "#RRGGBB".
 pub fn tint_rgb(s: &str) -> Option<(u8, u8, u8)> {
     if let Some(&(_, c)) = TINT_COLORS.iter().find(|(n, _)| n.eq_ignore_ascii_case(s)) {
@@ -391,6 +414,9 @@ impl Default for Config {
             downloads_stack: true,
             dock_batteries: true,
             desktop_widgets: true,
+            lyric_size: 85,
+            lyric_color: "gold".into(),
+            stock_sat: 52,
             app_switcher: true,
             switcher_this_screen: false, // opt in: existing multi-monitor setups keep the all-screens list
             switcher_per_window: false,  // opt in: the one-icon-per-app list stays the default

@@ -41,6 +41,14 @@ pub(crate) struct StockBoard {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SearchHit {
+    pub(crate) canonical: String,
+    pub(crate) display_code: String,
+    pub(crate) name: String,
+    pub(crate) exchange: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct WatchItem {
     /// Canonical key (e.g. "JP.7203", "US.NVDA", "^N225", "JPY=X")
     canonical: String,
@@ -492,6 +500,155 @@ fn spawn_fetch(items: Vec<WatchItem>) {
 fn local_hhmm() -> String {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     format!("{:02}:{:02}", t.wHour, t.wMinute)
+}
+
+/// Current editable watchlist entries as (canonical, display_code, alias).
+pub(crate) fn watchlist_entries() -> Vec<(String, String, String)> {
+    let (items, _) = load_watchlist("");
+    items.into_iter().map(|w| (w.canonical, w.display_code, w.alias)).collect()
+}
+
+/// Persist the edited watchlist to `stocks.txt`, invalidate cache, and refresh desktop widgets.
+pub(crate) fn save_watchlist_entries(entries: &[(String, String)]) {
+    let path = stocks_path();
+    let _ = std::fs::create_dir_all(crate::config::dir());
+    let mut out = String::from("# 自选行情列表（由 MacDock 编辑小组件自动维护，也兼容 moomoo OpenD 桥接）\r\n");
+    for (sym, alias) in entries.iter().take(MAX_SYMBOLS) {
+        let s = sym.trim();
+        let a = alias.trim().replace([',', '，', '\r', '\n'], " ");
+        if s.is_empty() {
+            continue;
+        }
+        if a.is_empty() {
+            out.push_str(&format!("{s}\r\n"));
+        } else {
+            out.push_str(&format!("{s}, {a}\r\n"));
+        }
+    }
+    let _ = std::fs::write(&path, out.as_bytes());
+    if let Ok(mut guard) = FILE_CACHE.lock() {
+        *guard = None;
+    }
+    STOCKS_GEN.fetch_add(1, Ordering::Release);
+    notify();
+}
+
+/// Built-in CN/JP/US quick alias table so searching "苹果", "丰田", "英伟达" etc. works instantly.
+const KNOWN_ALIASES: &[(&[&str], &str, &str, &str)] = &[
+    (&["苹果", "apple", "aapl"], "US.AAPL", "苹果", "NASDAQ"),
+    (&["英伟达", "辉达", "nvidia", "nvda"], "US.NVDA", "英伟达", "NASDAQ"),
+    (&["特斯拉", "tesla", "tsla"], "US.TSLA", "特斯拉", "NASDAQ"),
+    (&["微软", "microsoft", "msft"], "US.MSFT", "微软", "NASDAQ"),
+    (&["谷歌", "alphabet", "google", "googl", "goog"], "US.GOOGL", "谷歌", "NASDAQ"),
+    (&["亚马逊", "amazon", "amzn"], "US.AMZN", "亚马逊", "NASDAQ"),
+    (&["meta", "脸书", "facebook"], "US.META", "Meta", "NASDAQ"),
+    (&["台积电", "tsmc", "tsm"], "US.TSM", "台积电", "NYSE"),
+    (&["amd", "超威"], "US.AMD", "AMD", "NASDAQ"),
+    (&["英特尔", "intel", "intc"], "US.INTC", "英特尔", "NASDAQ"),
+    (&["博通", "broadcom", "avgo"], "US.AVGO", "博通", "NASDAQ"),
+    (&["奈飞", "网飞", "netflix", "nflx"], "US.NFLX", "奈飞", "NASDAQ"),
+    (&["丰田", "トヨタ", "toyota", "7203"], "JP.7203", "丰田汽车", "TSE"),
+    (&["软银", "ソフトバンク", "softbank", "9984"], "JP.9984", "软银集团", "TSE"),
+    (&["索尼", "ソニー", "sony", "6758"], "JP.6758", "索尼", "TSE"),
+    (&["东京电子", "東京エレクトロン", "8035"], "JP.8035", "东京电子", "TSE"),
+    (&["任天堂", "nintendo", "7974"], "JP.7974", "任天堂", "TSE"),
+    (&["三菱商事", "三菱", "mitsubishi", "8058"], "JP.8058", "三菱商事", "TSE"),
+    (&["三菱重工", "7011"], "JP.7011", "三菱重工", "TSE"),
+    (&["三菱ufj", "mufg", "8306"], "JP.8306", "三菱UFJ", "TSE"),
+    (&["优衣库", "迅销", "ファーストリテイリング", "uniqlo", "9983"], "JP.9983", "迅销(优衣库)", "TSE"),
+    (&["日立", "hitachi", "6501"], "JP.6501", "日立制作所", "TSE"),
+    (&["本田", "honda", "7267"], "JP.7267", "本田汽车", "TSE"),
+    (&["爱德万", "advantest", "6857"], "JP.6857", "爱德万测试", "TSE"),
+    (&["基恩士", "keyence", "6861"], "JP.6861", "基恩士", "TSE"),
+    (&["日经", "日经225", "日経", "nikkei", "n225"], "^N225", "日经225", "IDX"),
+    (&["标普", "标普500", "sp500", "spx", "spy"], "US.SPY", "标普500 ETF", "NYSE"),
+    (&["纳指", "纳斯达克", "qqq", "nasdaq"], "US.QQQ", "纳指100 ETF", "NASDAQ"),
+    (&["美元", "日元", "汇率", "usdjpy", "jpy"], "JPY=X", "美元/日元", "FX"),
+    (&["腾讯", "tencent", "00700", "0700"], "HK.00700", "腾讯控股", "HKEX"),
+    (&["阿里", "阿里巴巴", "alibaba", "baba"], "US.BABA", "阿里巴巴", "NYSE"),
+    (&["比亚迪", "byd", "01211", "1211"], "HK.01211", "比亚迪", "HKEX"),
+    (&["小米", "xiaomi", "01810", "1810"], "HK.01810", "小米集团", "HKEX"),
+    (&["比特币", "btc", "bitcoin"], "BTC-USD", "比特币", "CRYPTO"),
+];
+
+pub(crate) fn search_stocks(query: &str) -> Vec<SearchHit> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let ql = q.to_lowercase();
+    let mut hits = Vec::new();
+    let mut push_unique = |hit: SearchHit| {
+        if !hits.iter().any(|h: &SearchHit| h.canonical == hit.canonical) && hits.len() < 5 {
+            hits.push(hit);
+        }
+    };
+
+    // 1. Instant local CN/JP/US dictionary matches
+    for &(keys, canonical, name, exch) in KNOWN_ALIASES {
+        if keys.iter().any(|k| k.contains(&ql) || ql.contains(k)) {
+            if let Some(norm) = normalize_symbol(canonical, name) {
+                push_unique(SearchHit {
+                    canonical: norm.canonical,
+                    display_code: norm.display_code,
+                    name: name.into(),
+                    exchange: exch.into(),
+                });
+            }
+        }
+    }
+
+    // 2. Live Yahoo Finance global symbol search (works for any US/JP/HK ticker or company name)
+    let yahoo_query = if let Some(rest) = q.to_ascii_uppercase().strip_prefix("JP.") {
+        format!("{rest}.T")
+    } else if let Some(rest) = q.to_ascii_uppercase().strip_prefix("US.") {
+        rest.to_string()
+    } else if let Some(rest) = q.to_ascii_uppercase().strip_prefix("HK.") {
+        format!("{}.HK", rest.trim_start_matches('0'))
+    } else {
+        q.to_string()
+    };
+    let path = format!("/v1/finance/search?q={}&quotesCount=6&newsCount=0", super::weather::enc(&yahoo_query));
+    if let Ok((200, body)) = crate::claude_oauth::get(
+        "query1.finance.yahoo.com",
+        &path,
+        "User-Agent: Mozilla/5.0\r\nAccept: application/json\r\n",
+    ) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
+            if let Some(arr) = v["quotes"].as_array() {
+                for item in arr {
+                    let Some(sym) = item["symbol"].as_str() else { continue };
+                    let Some(norm) = normalize_symbol(sym, "") else { continue };
+                    let name = item["shortname"]
+                        .as_str()
+                        .or_else(|| item["longname"].as_str())
+                        .unwrap_or(&norm.display_code)
+                        .to_string();
+                    let exch = item["exchDisp"].as_str().unwrap_or(&norm.market).to_string();
+                    push_unique(SearchHit {
+                        canonical: norm.canonical,
+                        display_code: norm.display_code,
+                        name,
+                        exchange: exch,
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Direct ticker fallback if user typed a raw code not returned above
+    drop(push_unique);
+    if hits.is_empty() && q.is_ascii() && !q.contains(' ') {
+        if let Some(norm) = normalize_symbol(q, "") {
+            hits.push(SearchHit {
+                canonical: norm.canonical,
+                display_code: norm.display_code,
+                name: norm.yahoo,
+                exchange: norm.market,
+            });
+        }
+    }
+    hits
 }
 
 pub(crate) fn stocks(override_text: &str) -> (StockBoard, u64) {

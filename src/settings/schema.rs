@@ -23,6 +23,9 @@ pub enum Key {
     HideTaskbar,
     MenuBar,
     Widgets,
+    LyricSize,
+    LyricColor,
+    StockSat,
     Switcher,
     ThisScreen,
     PerWindow,
@@ -119,7 +122,7 @@ pub(super) const POS_NAMES: [&str; 3] = ["Left", "Bottom", "Right"];
 pub(super) const MATERIALS: [[u8; 5]; 5] =
     [[50; 5], [78, 27, 65, 48, 45], [26, 86, 25, 35, 30], [68, 34, 78, 82, 70], [46, 45, 10, 12, 8]];
 pub(super) const OPTICS: [Key; 5] = [Key::Transmission, Key::Blur, Key::Refraction, Key::Highlight, Key::Glow];
-pub(super) const CHOICES: [Key; 9] = [
+pub(super) const CHOICES: [Key; 10] = [
     Key::Snow,
     Key::GlassStyle,
     Key::LaunchpadStyle,
@@ -129,7 +132,10 @@ pub(super) const CHOICES: [Key; 9] = [
     Key::WindowPreview,
     Key::WinSpotlight,
     Key::DockPosition,
+    Key::LyricColor,
 ];
+pub(super) const LYRIC_COLOR_NAMES: [&str; 6] = ["Gold", "White", "Blue", "Pink", "Green", "Custom…"];
+pub(super) const LYRIC_CUSTOM: usize = 5;
 pub(super) const TINT_COLOR_NAMES: [&str; 6] = ["Blue", "Purple", "Pink", "Orange", "Green", "Custom…"];
 /// Tint colour option that opens the Windows colour picker (any colour)
 pub(super) const TINT_CUSTOM: usize = 5;
@@ -149,6 +155,26 @@ pub fn apply(c: &mut Config, k: Key, v: f64) -> bool {
         Key::DockIceRefract => {
             let n = v.round().clamp(0., 300.) as u16;
             return std::mem::replace(&mut c.dock_ice_refract, n) != n;
+        }
+        Key::LyricSize => {
+            let n = v.round().clamp(60., 140.) as u8;
+            return std::mem::replace(&mut c.lyric_size, n) != n;
+        }
+        Key::StockSat => {
+            let n = v.round().clamp(20., 100.) as u8;
+            return std::mem::replace(&mut c.stock_sat, n) != n;
+        }
+        Key::LyricColor => {
+            let s = if v >= CUSTOM_RGB {
+                format!("#{:06X}", (v - CUSTOM_RGB).round() as u32 & 0xFF_FFFF)
+            } else if (v.round() as usize) < config::LYRIC_COLORS.len() {
+                config::LYRIC_COLORS[v.round() as usize].0.to_string()
+            } else {
+                return false;
+            };
+            let changed = c.lyric_color != s;
+            c.lyric_color = s;
+            return changed;
         }
         Key::GlassStyle => {
             let Some(&next) = MATERIALS.get(v as usize) else { return false };
@@ -489,7 +515,13 @@ pub(super) fn pane_groups(p: usize, c: &Config) -> Vec<(&'static str, Vec<Row>)>
                     Row::Note("Hold, point and release. Esc cancels. Cannot be used with Stage Manager."),
                 ],
             ));
-            v.push(("Widgets", vec![S(Widgets, "Desktop widgets")]));
+            let mut wrows = vec![S(Widgets, "Desktop widgets")];
+            if c.desktop_widgets {
+                wrows.push(Row::Slider(LyricSize, "Lyric font size", 60., 140.));
+                wrows.push(Row::Choice(LyricColor, "Lyric highlight color", &LYRIC_COLOR_NAMES));
+                wrows.push(Row::Slider(StockSat, "Stock color saturation", 20., 100.));
+            }
+            v.push(("Widgets", wrows));
             v.push(("Weather effects", vec![Row::Choice(Snow, "Mode", &EFFECT_NAMES)]));
         }
         5 => {
@@ -612,6 +644,12 @@ pub(super) fn value_of(c: &Config, k: Key) -> f64 {
         Key::MenuBarIme => b(c.menu_bar_ime),
         Key::MenuBar => b(c.menu_bar),
         Key::Widgets => b(c.desktop_widgets),
+        Key::LyricSize => c.lyric_size as f64,
+        Key::LyricColor => config::LYRIC_COLORS
+            .iter()
+            .position(|(n, _)| n.eq_ignore_ascii_case(&c.lyric_color))
+            .map_or(LYRIC_CUSTOM as f64, |i| i as f64),
+        Key::StockSat => c.stock_sat as f64,
         Key::Switcher => b(c.app_switcher),
         Key::ThisScreen => b(c.switcher_this_screen),
         Key::PerWindow => b(c.switcher_per_window),
@@ -646,10 +684,13 @@ pub(super) fn value_of(c: &Config, k: Key) -> f64 {
     }
 }
 
-pub(super) const ALL: [Key; 75] = [
+pub(super) const ALL: [Key; 78] = [
     Key::DockStatus,
     Key::DockIceGlass,
     Key::DockIceRefract,
+    Key::LyricSize,
+    Key::LyricColor,
+    Key::StockSat,
     Key::MenuBarIme,
     Key::MenuBarOpacity,
     Key::RightDesktop,
